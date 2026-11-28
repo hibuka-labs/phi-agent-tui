@@ -39,28 +39,38 @@ impl App {
         if self.show_thoughts {
             return None;
         }
-        let (rows, turn_live): (&[OutputLine<ShellToken>], bool) = match &self.task_panel.focus {
-            FocusTarget::Input => (
-                self.transcript.output.as_slice(),
-                matches!(self.status, AgentStatus::Running { .. }),
-            ),
-            FocusTarget::TaskList(id) => {
-                let TaskRow::SubAgent(agent) = self
-                    .task_rows()
-                    .into_iter()
-                    .find(|r| r.id() == id.as_str())?
-                else {
-                    return None;
-                };
-                let rows = self.sub_agent_transcripts.get(&agent)?.as_slice();
-                let live = matches!(
-                    self.sub_agents.get(&agent).map(|s| &s.status),
-                    Some(SubAgentStatus::Running)
-                );
-                (rows, live)
-            }
-        };
-        if !turn_live {
+        let (rows, turn_live, prose_pending): (&[OutputLine<ShellToken>], bool, bool) =
+            match &self.task_panel.focus {
+                FocusTarget::Input => (
+                    self.transcript.output.as_slice(),
+                    matches!(self.status, AgentStatus::Running { .. }),
+                    self.stream.has_pending_text(),
+                ),
+                FocusTarget::TaskList(id) => {
+                    let TaskRow::SubAgent(agent) = self
+                        .task_rows()
+                        .into_iter()
+                        .find(|r| r.id() == id.as_str())?
+                    else {
+                        return None;
+                    };
+                    let rows = self.sub_agent_transcripts.get(&agent)?.as_slice();
+                    let live = matches!(
+                        self.sub_agents.get(&agent).map(|s| &s.status),
+                        Some(SubAgentStatus::Running)
+                    );
+                    let prose = self
+                        .child_streams
+                        .get(&agent)
+                        .is_some_and(|s| s.has_pending_text());
+                    (rows, live, prose)
+                }
+            };
+        // Live prose is the next visible point too (design §19: 模型文字
+        // counts the moment it starts arriving, not only once it commits) —
+        // session 20261128_d8acacf0: the box sat over a whole streaming
+        // report because the words were still pending in the tail.
+        if !turn_live || prose_pending {
             return None;
         }
         let (index, row) = rows

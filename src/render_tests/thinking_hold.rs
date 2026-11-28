@@ -35,12 +35,15 @@ fn hidden_row(text: &str) -> OutputLine<ShellToken> {
 }
 
 /// A settled thought followed by an invisible read stretch: the box holds,
-/// the fold summary stands down.
+/// the fold summary stands down. Two raw lines — the fold summary's heading
+/// carries the first one, so "folded away" is pinned on the SECOND (only the
+/// box shows it).
 fn held_app() -> App {
     let mut app = App::new();
     app.push_system("session start");
-    app.transcript
-        .push(fold_row("we need to widen the search first"));
+    app.transcript.push(fold_row(
+        "we need to widen the search first\nsecond detail only in the box",
+    ));
     app.transcript.push(hidden_row("* read_file  a.rs"));
     app.transcript.push(hidden_row("  < read a.rs (12 lines)"));
     app.status = AgentStatus::Running {
@@ -50,7 +53,7 @@ fn held_app() -> App {
 }
 
 /// protects: the box holds the full text while only hidden rows follow, and
-/// hands off — fold summary up, raw gone — when a visible row arrives
+/// hands off — fold summary up, body folded away — when a visible row arrives
 /// (design §19: 以下一个交互点的出现再消失). fails_when: the box folds
 /// across a hidden stretch or hangs over the handoff. no_claim: colors.
 #[test]
@@ -58,8 +61,8 @@ fn the_box_holds_until_the_next_visible_row_arrives() {
     let mut app = held_app();
     let text = snapshot_text(&mut app, 80, 24);
     assert!(
-        text.contains("widen the search"),
-        "the held box shows the text:\n{text}"
+        text.contains("second detail only in the box"),
+        "the held box shows the whole text:\n{text}"
     );
     assert!(
         !text.contains("Ctrl+O"),
@@ -75,8 +78,12 @@ fn the_box_holds_until_the_next_visible_row_arrives() {
     let text = snapshot_text(&mut app, 80, 24);
     assert!(text.contains("the next move is clear"), "{text}");
     assert!(
-        !text.contains("widen the search"),
-        "raw is folded after the handoff:\n{text}"
+        !text.contains("second detail only in the box"),
+        "the body is folded away after the handoff (the heading stays):\n{text}"
+    );
+    assert!(
+        text.contains("widen the search"),
+        "the fold's heading still names the thought:\n{text}"
     );
     assert!(
         text.contains("Ctrl+O"),
@@ -92,7 +99,7 @@ fn the_fold_stands_in_when_the_panel_cannot_fit() {
     let mut app = held_app();
     let text = snapshot_text(&mut app, 80, 10);
     assert!(
-        !text.contains("widen the search"),
+        !text.contains("second detail only in the box"),
         "no panel fits this terminal:\n{text}"
     );
     assert!(
@@ -109,7 +116,7 @@ fn the_turn_end_forces_the_fold() {
     let mut app = held_app();
     app.status = AgentStatus::Idle;
     let text = snapshot_text(&mut app, 80, 24);
-    assert!(!text.contains("widen the search"), "{text}");
+    assert!(!text.contains("second detail only in the box"), "{text}");
     assert!(text.contains("Ctrl+O"), "{text}");
 }
 
@@ -139,13 +146,39 @@ fn the_audit_view_hands_off_early() {
     app.audit_view = true;
     let text = snapshot_text(&mut app, 80, 24);
     assert!(
-        !text.contains("widen the search"),
+        !text.contains("second detail only in the box"),
         "the hidden rows are drawn — the box has handed off:\n{text}"
     );
     assert!(text.contains("Ctrl+O"), "{text}");
     assert!(
         text.contains("read_file"),
         "the audit view draws the process rows:\n{text}"
+    );
+}
+
+/// protects: streaming prose IS the next visible point (design §19) — the
+/// box hands off the moment the model starts talking, not only once the
+/// words commit (session 20261128_d8acacf0: the box sat over a whole
+/// streaming report because the prose was still pending in the tail).
+/// fails_when: a thought box hangs while prose streams.
+#[test]
+fn streaming_prose_hands_the_box_off() {
+    let mut app = held_app();
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::TextDelta {
+        session_id: SessionId::new(1),
+        text: "the final report begins here".into(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    let text = snapshot_text(&mut app, 80, 24);
+    assert!(
+        !text.contains("second detail only in the box"),
+        "the box is gone once prose streams:\n{text}"
+    );
+    assert!(text.contains("Ctrl+O"), "the fold summary stands:\n{text}");
+    assert!(
+        text.contains("the final report begins here"),
+        "the prose streams:\n{text}"
     );
 }
 
@@ -172,7 +205,7 @@ fn the_child_view_holds_the_box_too() {
     app.sub_agent_transcripts.insert(
         "root/searcher".to_string(),
         vec![
-            fold_row("[root/searcher] scanning the tree"),
+            fold_row("[root/searcher] scanning the tree\nsecond detail only in the box"),
             hidden_row("* list_files  src/"),
         ],
     );
@@ -180,6 +213,10 @@ fn the_child_view_holds_the_box_too() {
     let text = snapshot_text(&mut app, 80, 24);
     assert!(text.contains("task started: searcher"), "{text}");
     assert!(text.contains("scanning the tree"), "{text}");
+    assert!(
+        text.contains("second detail only in the box"),
+        "the held box shows the whole text:\n{text}"
+    );
     assert!(
         !text.contains("[root/searcher]"),
         "title owns attribution:\n{text}"
@@ -191,7 +228,7 @@ fn the_child_view_holds_the_box_too() {
         .status = SubAgentStatus::Done;
     let text = snapshot_text(&mut app, 80, 24);
     assert!(
-        !text.contains("scanning the tree"),
+        !text.contains("second detail only in the box"),
         "the child's end forces the fold:\n{text}"
     );
     assert!(text.contains("Ctrl+O"), "{text}");

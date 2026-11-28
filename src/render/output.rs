@@ -190,6 +190,7 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                         line.tool_state,
                         app.spinner_char(),
                         theme,
+                        meta_row_budget(app),
                     );
                     apply_selection(&mut styled, app, vis_idx);
                     visual_map.push_mapped(i, line_plain_text(&styled));
@@ -291,20 +292,42 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                             if held_row == Some(i) {
                                 continue;
                             }
-                            // No leading `>`: that is the user line's marker
-                            // (transcript.rs `push_user`) and a summary that
-                            // starts with `>` reads as something you typed.
-                            // The expand hint rides every summary row: the
-                            // fold is otherwise indistinguishable from a
-                            // dropped segment (discoverability of Ctrl+O).
-                            let mut summary = format!(
-                                "thinking - {line_count} line{} - ~{} tokens (est)",
-                                if *line_count == 1 { "" } else { "s" },
-                                fmt_k(*char_count as u64 / 3)
-                            );
-                            if let Some(secs) = duration_secs {
-                                summary.push_str(&format!(" - {}", App::fmt_elapsed(*secs)));
-                            }
+                            // The fold is a titled section (claurst borrow,
+                            // 2026-11-28): its first substantive line leads,
+                            // history reads like a table of contents. Nothing
+                            // substantive → the count summary (parse-or-
+                            // fallback). No leading `>`: that is the user
+                            // line's marker (transcript.rs `push_user`) and a
+                            // summary that starts with `>` reads as something
+                            // you typed. The expand hint rides every summary
+                            // row: the fold is otherwise indistinguishable
+                            // from a dropped segment (discoverability of
+                            // Ctrl+O).
+                            let mut summary = match thought_heading(raw) {
+                                Some(h) => format!(
+                                    // ASCII separators only: `·` renders
+                                    // double-width in CJK fonts (the width
+                                    // guard pins this).
+                                    "thinking - {h} ({} line{} / ~{} tok{})",
+                                    line_count,
+                                    if *line_count == 1 { "" } else { "s" },
+                                    fmt_k(*char_count as u64 / 3),
+                                    duration_secs
+                                        .map(|s| format!(" / {}", App::fmt_elapsed(s)))
+                                        .unwrap_or_default(),
+                                ),
+                                None => {
+                                    let mut s = format!(
+                                        "thinking - {line_count} line{} - ~{} tokens (est)",
+                                        if *line_count == 1 { "" } else { "s" },
+                                        fmt_k(*char_count as u64 / 3)
+                                    );
+                                    if let Some(secs) = duration_secs {
+                                        s.push_str(&format!(" - {}", App::fmt_elapsed(*secs)));
+                                    }
+                                    s
+                                }
+                            };
                             summary.push_str(&app.copy.thought_expand_hint);
                             let mut styled = Line::from(Span::styled(
                                 summary.clone(),
@@ -336,9 +359,15 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                     // answer whole, so the transcript, selection and copy are
                     // unaffected by which tier is on.
                     let meta = if kind == LineKind::Tool {
-                        tool_invocation_line(&line.text, line.tool_state, app.spinner_char(), theme)
+                        tool_invocation_line(
+                            &line.text,
+                            line.tool_state,
+                            app.spinner_char(),
+                            theme,
+                            meta_row_budget(app),
+                        )
                     } else {
-                        result_meta_line(&line.text, kind, theme)
+                        result_meta_line(&line.text, kind, theme, meta_row_budget(app))
                     };
                     let mut styled = meta;
                     apply_selection(&mut styled, app, vis_idx);
@@ -380,10 +409,12 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                     }
                     if fold.hidden > 0 {
                         // ASCII `...`: `…` is CJK-width-unsafe (render_tests.rs).
-                        // The hint names where the rest lives (claw-code
-                        // borrow, 2026-11-28): the full payload is one tier
-                        // cycle away and the session log keeps it regardless —
-                        // truncation is a display act, never data loss.
+                        // The gap marker stands where the middle was cut
+                        // (codex borrow, 2026-11-28), and names where the rest
+                        // lives (claw-code borrow): the full payload is one
+                        // tier cycle away and the session log keeps it
+                        // regardless — truncation is a display act, never data
+                        // loss.
                         let hint = format!(
                             "{FOLD_INDENT}... +{} line{}{}",
                             fold.hidden,
@@ -398,6 +429,20 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                         visual_map.push_mapped(i, hint);
                         lines.push(styled);
                         vis_idx += 1;
+                    }
+                    // The preview's tail rows, drawn after the gap marker —
+                    // the failure tail (where errors live) is on screen
+                    // without expanding. Order is still the payload's own.
+                    for row in &fold.tail {
+                        for wline in wrap(row, inner) {
+                            let display = format!("{FOLD_INDENT}{wline}");
+                            let mut styled =
+                                Line::from(Span::styled(display.clone(), style_for(kind, theme)));
+                            apply_selection(&mut styled, app, vis_idx);
+                            visual_map.push_mapped(i, display);
+                            lines.push(styled);
+                            vis_idx += 1;
+                        }
                     }
                     continue;
                 }
@@ -428,9 +473,15 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
             // a result row splits the connector from the answer — only these
             // two need anything fancier than "paint the whole line".
             let mut styled = if kind == LineKind::Tool {
-                tool_invocation_line(&line.text, line.tool_state, app.spinner_char(), theme)
+                tool_invocation_line(
+                    &line.text,
+                    line.tool_state,
+                    app.spinner_char(),
+                    theme,
+                    meta_row_budget(app),
+                )
             } else if kind == LineKind::ToolResult {
-                result_meta_line(&line.text, kind, theme)
+                result_meta_line(&line.text, kind, theme, meta_row_budget(app))
             } else if kind == LineKind::System && spans.is_empty() {
                 // Command answers (usage hints, /tools, /connect, install
                 // results) are plain System text but not uniform: a status

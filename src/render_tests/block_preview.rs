@@ -89,7 +89,7 @@ fn app_with_multi_row_result() -> App {
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
         session_id: SessionId::new(1),
         tool_name: "search_files".to_string(),
-        summary: "head line\nalpha\nbeta\ngamma".to_string(),
+        summary: "head line\nalpha\nbeta\ngamma\ndelta\nepsilon".to_string(),
         denied: false,
         details: None,
         agent_id: None,
@@ -100,31 +100,42 @@ fn app_with_multi_row_result() -> App {
 
 #[test]
 fn tool_result_rides_the_preview_ladder() {
-    // The tool's answer is stored whole and drawn 0 / 2 / all rows. Only the
-    // amount on screen changes — never the text itself, never its order.
+    // The tool's answer is stored whole and drawn 0 / 2+2 / all rows. Only
+    // the amount on screen changes — never the text itself, never its order.
     let mut app = app_with_multi_row_result();
 
     // Compact: nothing of the payload, just the count of what is held back.
     assert_eq!(app.result_tier, ResultTier::Compact);
     let text = snapshot_text(&mut app, 80, 20);
     assert!(text.contains("  < head line"), "meta row missing:\n{text}");
-    assert!(text.contains("... +3 lines"), "fold hint missing:\n{text}");
+    assert!(text.contains("... +5 lines"), "fold hint missing:\n{text}");
     assert!(
-        !text.contains("alpha") && !text.contains("gamma"),
+        !text.contains("alpha") && !text.contains("epsilon"),
         "payload leaked while compact:\n{text}"
     );
 
-    // Default: two rows, the rest counted.
+    // Default: head 2 + tail 2 (middle truncation, codex borrow) — the
+    // failure tail is on screen, the middle is counted between the markers.
     app.result_tier = ResultTier::Default;
     let text = snapshot_text(&mut app, 80, 20);
-    assert!(text.contains("alpha") && text.contains("beta"), "\n{text}");
-    assert!(!text.contains("gamma"), "tail shown at default:\n{text}");
+    for row in ["alpha", "beta", "delta", "epsilon"] {
+        assert!(text.contains(row), "{row} missing at default:\n{text}");
+    }
+    assert!(!text.contains("gamma"), "the middle is cut:\n{text}");
     assert!(text.contains("... +1 line"), "fold hint missing:\n{text}");
+    let pos = |s: &str| {
+        text.find(s)
+            .unwrap_or_else(|| panic!("{s} missing:\n{text}"))
+    };
+    assert!(
+        pos("beta") < pos("... +1 line") && pos("... +1 line") < pos("delta"),
+        "the gap marker sits between head and tail:\n{text}"
+    );
 
     // Expanded: the whole answer, no hint.
     app.result_tier = ResultTier::Expanded;
     let text = snapshot_text(&mut app, 80, 20);
-    for row in ["alpha", "beta", "gamma"] {
+    for row in ["alpha", "beta", "gamma", "delta", "epsilon"] {
         assert!(text.contains(row), "{row} missing when expanded:\n{text}");
     }
     assert!(
@@ -141,7 +152,7 @@ fn tool_result_rides_the_preview_ladder() {
         .expect("result line present");
     match &result.detail {
         Some(phi_tui::lines::LineDetail::Folded { raw, .. }) => {
-            assert_eq!(raw, "head line\nalpha\nbeta\ngamma");
+            assert_eq!(raw, "head line\nalpha\nbeta\ngamma\ndelta\nepsilon");
         }
         other => panic!("result text must be kept whole, got {other:?}"),
     }

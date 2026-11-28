@@ -82,6 +82,93 @@ pub(super) fn tool_row_face_style(state: ToolState, theme: Theme) -> Style {
     }
 }
 
+/// A settled thought's fold is a titled section (claurst borrow, 2026-11-28):
+/// its first substantive line leads, so scrolling history reads like a table
+/// of contents instead of a row of counts.
+///
+/// One filler kickoff is stripped ("好的，" / "Hmm, ") when the line continues
+/// after it; a bare interjection line is skipped. Deterministic text surgery,
+/// never model-generated — when nothing substantive is left the caller falls
+/// back to the count summary.
+pub(super) fn thought_heading(raw: &str) -> Option<String> {
+    /// Kickoff fillers: stripped when the line continues after them.
+    const FILLERS: &[&str] = &[
+        "好的",
+        "好，",
+        "好,",
+        "嗯",
+        "呃",
+        "啊",
+        "哦",
+        "让我想想",
+        "我想想",
+        "let me think",
+        "let me see",
+        "let's see",
+        "okay",
+        "ok,",
+        "ok.",
+        "hmm",
+        "hm,",
+        "um,",
+        "uh,",
+    ];
+    /// After a filler, only punctuation/space marks the kickoff as filler
+    /// ("好的设计" keeps its whole line; "好的，我先" strips to "我先").
+    const SEPS: &[char] = &[' ', '\t', ',', '，', '、', '。', ':', '：', '.', ';', '；'];
+    for line in raw.lines().take(5) {
+        let mut t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        for f in FILLERS {
+            let Some(head) = t.get(..f.len()) else {
+                continue;
+            };
+            if !head.eq_ignore_ascii_case(f) {
+                continue;
+            }
+            let rest = &t[f.len()..];
+            if rest.is_empty() {
+                t = "";
+                break;
+            }
+            if rest.starts_with(SEPS) {
+                t = rest;
+                break;
+            }
+        }
+        let t = t.trim_start_matches(SEPS).trim();
+        if t.chars().count() < 2 {
+            continue;
+        }
+        return Some(elide(t, 40, Elide::Head));
+    }
+    None
+}
+
+/// Row budget for a tool/result meta row, in display columns: exactly one
+/// screen row, bounded by the window — and by a 180-col ceiling that fits a
+/// full typical shell chain end to end (the user's reference row,
+/// 2026-11-28: `execute_command  ls -la src/ && … | head -50` = 178 cols).
+/// Below the ceiling the window rules. `None` at the Expanded tier —
+/// expansion must never still be hiding text. The full text always stays in
+/// the record; the cut is display-only.
+pub(super) fn meta_row_budget(app: &App) -> Option<usize> {
+    const META_ROW_MAX_COLS: usize = 180;
+    match app.result_tier {
+        ResultTier::Expanded => None,
+        _ => Some(app.transcript.wrap_width().min(META_ROW_MAX_COLS)),
+    }
+}
+
+/// Split an elision budget into `(head, tail)` for [`elide_head_tail`]: the
+/// head names what is operated on, the tail keeps the verdict (`| wc -l`).
+fn head_tail_budget(budget: usize) -> (usize, usize) {
+    let head = budget * 3 / 5;
+    (head, budget.saturating_sub(head).saturating_sub(3))
+}
+
 /// A tool invocation line, composed rather than uniformly tinted.
 ///
 /// On a live call the `*` in `text` is a marker slot, not a glyph: it is
@@ -94,11 +181,16 @@ pub(super) fn tool_row_face_style(state: ToolState, theme: Theme) -> Style {
 /// `* [path] done (2m13s)` ledger, `⚙ name` replay rows): its leading glyph
 /// is content and the text renders verbatim, so the row stays grep-able and
 /// a finished row can never wear the running spinner.
+///
+/// `max_cols` bounds the whole row (codex borrow, 2026-11-28): the args are
+/// middle-elided so one call is one row and both ends survive — the command's
+/// tail carries meaning a head-only cut drops.
 pub(super) fn tool_invocation_line(
     text: &str,
     state: Option<ToolState>,
     spinner: &str,
     theme: Theme,
+    max_cols: Option<usize>,
 ) -> Line<'static> {
     let Some(state) = state else {
         return Line::from(Span::styled(
@@ -108,6 +200,14 @@ pub(super) fn tool_invocation_line(
     };
     let body = text.strip_prefix("* ").unwrap_or(text);
     let (who, args) = split_tool_body(body);
+    let args = match max_cols {
+        Some(budget) => {
+            let used = 2 + who.chars().count() + 2; // glyph + space + name + gap
+            let (head, tail) = head_tail_budget(budget.saturating_sub(used).max(12));
+            phi_tui::wrap::elide_head_tail(args, head, tail)
+        }
+        None => args.to_string(),
+    };
     let glyph = match state {
         ToolState::Running => spinner,
         ToolState::Done => "o",
@@ -139,13 +239,26 @@ pub(super) const FOLD_INDENT: &str = "    ";
 ///
 /// `  < ` is the result's attachment marker (the glyph column plus one). It is
 /// punctuation, so it sits in the darkest grey; the tool's words are the
-/// content and take the result style.
-pub(super) fn result_meta_line(text: &str, kind: LineKind, theme: Theme) -> Line<'static> {
+/// content and take the result style. `max_cols` bounds the row the same way
+/// as [`tool_invocation_line`] — head+tail, one row, display-only.
+pub(super) fn result_meta_line(
+    text: &str,
+    kind: LineKind,
+    theme: Theme,
+    max_cols: Option<usize>,
+) -> Line<'static> {
     let connector = Style::default().fg(theme.faint);
     if let Some(rest) = text.strip_prefix("  < ") {
+        let answer = match max_cols {
+            Some(budget) => {
+                let (head, tail) = head_tail_budget(budget.saturating_sub(4).max(12));
+                phi_tui::wrap::elide_head_tail(rest, head, tail)
+            }
+            None => rest.to_string(),
+        };
         Line::from(vec![
             Span::styled("  < ".to_string(), connector),
-            Span::styled(rest.to_string(), style_for(kind, theme)),
+            Span::styled(answer, style_for(kind, theme)),
         ])
     } else if text.trim_end() == "  <" {
         Line::from(Span::styled(text.to_string(), connector))

@@ -5,6 +5,7 @@
 use super::super::*;
 use crate::app::TuiEvent;
 use phi_agent::{RuntimeEvent, SessionId};
+use phi_tui::lines::{LineKind, OutputLine, ToolState};
 
 fn started(tool: &str, args: serde_json::Value) -> RuntimeEvent {
     RuntimeEvent::ActionStarted {
@@ -97,7 +98,7 @@ fn the_truncation_hint_names_where_the_rest_lives() {
     )));
     app.handle_event(TuiEvent::Runtime(finished(
         "search_files",
-        "head line\nalpha\nbeta\ngamma",
+        "head line\nalpha\nbeta\ngamma\ndelta\nepsilon",
         false,
     )));
     app.result_tier = ResultTier::Default;
@@ -106,5 +107,51 @@ fn the_truncation_hint_names_where_the_rest_lives() {
     assert!(
         text.contains("Ctrl+E"),
         "the hint must name where the rest lives:\n{text}"
+    );
+}
+
+/// protects: a long command stays one row and keeps both ends (codex
+/// borrow) — the verdict tail survives the cut — and Expanded brings the
+/// whole command back (expansion never hides text). fails_when: the call
+/// row wraps into a wall, or the cut drops the tail. no_claim: the exact
+/// column split.
+#[test]
+fn a_long_command_stays_one_row_and_keeps_both_ends() {
+    let mut app = App::new();
+    app.push_system("start");
+    // Longer than the 200-col window below, marker firmly mid-string.
+    let cmd = format!(
+        "cd /repo && {} && echo MIDDLE_MARKER && {} | wc -l",
+        (0..8)
+            .map(|i| format!("echo step{i}"))
+            .collect::<Vec<_>>()
+            .join(" && "),
+        (0..8)
+            .map(|i| format!("echo tail{i}"))
+            .collect::<Vec<_>>()
+            .join(" && "),
+    );
+    app.transcript.push(OutputLine {
+        text: format!("* execute_command  {cmd}"),
+        kind: LineKind::Tool,
+        tool_state: Some(ToolState::Done),
+        process: false,
+        ..Default::default()
+    });
+    let text = snapshot_text(&mut app, 200, 24);
+    let row = text
+        .lines()
+        .find(|l| l.contains("execute_command"))
+        .expect("call row missing");
+    assert!(row.contains("cd /repo &&"), "head kept: {row}");
+    assert!(row.contains("| wc -l"), "verdict tail kept: {row}");
+    assert!(row.contains("..."), "the cut is marked: {row}");
+    assert!(!row.contains("MIDDLE_MARKER"), "the middle is cut: {row}");
+
+    app.result_tier = ResultTier::Expanded;
+    let text = snapshot_text(&mut app, 200, 24);
+    assert!(
+        text.contains("MIDDLE_MARKER"),
+        "expansion never hides text:\n{text}"
     );
 }

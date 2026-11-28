@@ -101,12 +101,11 @@ fn committed_thought_folds_and_expands() {
         process: false,
     });
     let text = snapshot_text(&mut app, 80, 24);
-    // Line count + estimate (spec: the summary carries a line count and an
-    // estimated tok count), then the segment's duration and the expand hint.
-    // No leading `>` — that marker belongs to user lines, and a summary
-    // starting with `>` reads as something you typed.
+    // The fold is a titled section (claurst borrow): its first substantive
+    // line leads the summary. No leading `>` — that marker belongs to user
+    // lines, and a summary starting with `>` reads as something you typed.
     assert!(
-        text.contains("thinking - 5 lines - ~16 tokens (est) - 47s (Ctrl+O expand)"),
+        text.contains("thinking - line one (5 lines / ~16 tok / 47s) (Ctrl+O expand)"),
         "summary missing:\n{text}"
     );
     assert!(
@@ -122,6 +121,60 @@ fn committed_thought_folds_and_expands() {
     assert!(
         !text.contains("thinking - 5 lines"),
         "summary gone when expanded:\n{text}"
+    );
+}
+
+fn fold_app(raw: &str) -> App {
+    let mut app = App::new();
+    app.transcript.push(OutputLine {
+        spans: None,
+        original: None,
+        detail: Some(phi_tui::lines::LineDetail::Folded {
+            raw: raw.to_string(),
+            line_count: raw.lines().count(),
+            char_count: raw.chars().count(),
+            duration_secs: Some(47),
+            meta_head: phi_tui::lines::MetaHead::None,
+        }),
+        text: raw.lines().next().unwrap_or("").into(),
+        kind: LineKind::Thought,
+        tool_state: None,
+        process: false,
+    });
+    app
+}
+
+/// protects: the fold heading skips one filler kickoff and a bare
+/// interjection line (claurst borrow, parse-or-fallback — the heading is
+/// text surgery, never model prose). fails_when: "好的，" leads the heading
+/// or a filler line becomes a heading. no_claim: fancy rewording.
+#[test]
+fn the_fold_summary_carries_a_heading_and_skips_fillers() {
+    let mut app = fold_app("好的，我先看下整个工程架构\n再定位问题");
+    let text = snapshot_text(&mut app, 80, 24);
+    assert!(
+        text.contains("thinking - 我先看下整个工程架构"),
+        "heading (filler kickoff stripped):\n{text}"
+    );
+    assert!(!text.contains("thinking - 好的"), "{text}");
+
+    let mut app = fold_app("嗯\ndelta encoding keeps the tail");
+    let text = snapshot_text(&mut app, 80, 24);
+    assert!(
+        text.contains("thinking - delta encoding keeps the tail"),
+        "a bare interjection is skipped:\n{text}"
+    );
+}
+
+/// protects: nothing substantive → the count summary (parse-or-fallback).
+/// fails_when: the fallback form disappears and a fluff fold loses its shape.
+#[test]
+fn a_fluff_only_fold_falls_back_to_the_counts() {
+    let mut app = fold_app("好的\n嗯");
+    let text = snapshot_text(&mut app, 80, 24);
+    assert!(
+        text.contains("thinking - 2 lines - "),
+        "count fallback missing:\n{text}"
     );
 }
 
