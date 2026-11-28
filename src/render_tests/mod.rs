@@ -12,6 +12,7 @@ mod pick_popup;
 mod picker_theme;
 mod plan_follow;
 mod process_rows_view;
+mod row_face;
 mod selection_paint;
 mod snapshot_state;
 mod status_bar;

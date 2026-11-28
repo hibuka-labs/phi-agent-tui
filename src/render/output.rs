@@ -380,10 +380,15 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                     }
                     if fold.hidden > 0 {
                         // ASCII `...`: `…` is CJK-width-unsafe (render_tests.rs).
+                        // The hint names where the rest lives (claw-code
+                        // borrow, 2026-11-28): the full payload is one tier
+                        // cycle away and the session log keeps it regardless —
+                        // truncation is a display act, never data loss.
                         let hint = format!(
-                            "{FOLD_INDENT}... +{} line{}",
+                            "{FOLD_INDENT}... +{} line{}{}",
                             fold.hidden,
-                            if fold.hidden == 1 { "" } else { "s" }
+                            if fold.hidden == 1 { "" } else { "s" },
+                            app.copy.result_expand_hint
                         );
                         let mut styled = Line::from(Span::styled(
                             hint.clone(),

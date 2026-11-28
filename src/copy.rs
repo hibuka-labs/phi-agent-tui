@@ -115,6 +115,9 @@ pub struct CopyTable {
     pub mode_cycle_hint: String,
     /// Discoverability hint appended to a folded thought summary.
     pub thought_expand_hint: String,
+    /// Where the rest of a truncated tool result lives, appended to the
+    /// "... +N lines" ladder hint (claw-code provenance borrow).
+    pub result_expand_hint: String,
     /// Scroll-position readout in the status bar: `(first_shown, total)`.
     pub scroll_hint: CopyNums,
     /// Exit-dump session header line.
@@ -149,6 +152,7 @@ impl std::fmt::Debug for CopyTable {
             .field("brand_fallback", &"<formatter>")
             .field("mode_cycle_hint", &self.mode_cycle_hint)
             .field("thought_expand_hint", &self.thought_expand_hint)
+            .field("result_expand_hint", &self.result_expand_hint)
             .field("scroll_hint", &"<formatter>")
             .field("exit_dump_header", &"<formatter>")
             .field("exit_dump_footer", &"<formatter>")
@@ -175,6 +179,7 @@ impl Default for CopyTable {
             }),
             mode_cycle_hint: "(shift+tab to cycle)".to_string(),
             thought_expand_hint: " (Ctrl+O expand)".to_string(),
+            result_expand_hint: " (Ctrl+E: all rows)".to_string(),
             scroll_hint: Arc::new(|start, total| {
                 format!("scroll {start}/{total} (Ctrl+End to bottom)")
             }),

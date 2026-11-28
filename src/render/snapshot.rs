@@ -90,3 +90,41 @@ pub fn snapshot_process_line_colors(
     }
     Vec::new()
 }
+
+/// The colour runs of the first rendered row whose text contains `needle` —
+/// the colour side of [`snapshot_text`] for "this row's pieces wear different
+/// colours" assertions (e.g. the liveness law on a tool call row).
+pub fn snapshot_row_colors(
+    app: &mut App,
+    width: u16,
+    height: u16,
+    needle: &str,
+) -> Vec<(String, Color)> {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).expect("offscreen terminal");
+    terminal.draw(|f| draw(f, app)).expect("offscreen draw");
+    let buf = terminal.backend().buffer();
+    let area = buf.area;
+    let cells = buf.content();
+    let w = area.width as usize;
+    for y in 0..area.height {
+        let mut runs: Vec<(String, Color)> = Vec::new();
+        for x in 0..w {
+            let cell = &cells[y as usize * w + x];
+            let sym = cell.symbol();
+            let fg = cell.fg;
+            match runs.last_mut() {
+                Some(run) if run.1 == fg => run.0.push_str(sym),
+                _ => runs.push((sym.to_string(), fg)),
+            }
+        }
+        let row: String = runs.iter().map(|(t, _)| t.as_str()).collect();
+        if row.contains(needle) {
+            return runs
+                .into_iter()
+                .filter(|(t, _)| !t.trim().is_empty())
+                .collect();
+        }
+    }
+    panic!("no rendered row contains {needle:?}");
+}

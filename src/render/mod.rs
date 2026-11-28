@@ -8,7 +8,9 @@ mod popups;
 mod snapshot;
 
 pub use frame::draw;
-pub use snapshot::{buffer_to_text, snapshot_process_line_colors, snapshot_text};
+pub use snapshot::{
+    buffer_to_text, snapshot_process_line_colors, snapshot_row_colors, snapshot_text,
+};
 
 // Intra-module plumbing: the clusters and the render tests reach every
 // helper through `use super::*`, exactly as when this was one file.

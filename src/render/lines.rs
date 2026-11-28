@@ -67,6 +67,21 @@ pub(super) fn tool_state_style(state: ToolState, theme: Theme) -> Style {
     }
 }
 
+/// Liveness law for the call row's name (atomcode borrow, 2026-11-28): what
+/// is running right now stays lit (cyan), a settled act drops the running hue
+/// and reads at prose weight — the act is history text, its args are detail
+/// (muted) — and a failure stays loud (red). This is the hue rule the
+/// stylesheet already states ("cyan is what is running right now") enforced on
+/// the row face, not just the glyph.
+pub(super) fn tool_row_face_style(state: ToolState, theme: Theme) -> Style {
+    match state {
+        ToolState::Running => Style::default().fg(Color::Cyan),
+        ToolState::Failed | ToolState::Denied => Style::default().fg(Color::Red),
+        ToolState::Done => Style::default(),
+        ToolState::Queued => Style::default().fg(theme.muted),
+    }
+}
+
 /// A tool invocation line, composed rather than uniformly tinted.
 ///
 /// On a live call the `*` in `text` is a marker slot, not a glyph: it is
@@ -101,7 +116,7 @@ pub(super) fn tool_invocation_line(
     };
     let mut spans = vec![
         Span::styled(glyph.to_string(), tool_state_style(state, theme)),
-        Span::styled(format!(" {who}"), style_for(LineKind::Tool, theme)),
+        Span::styled(format!(" {who}"), tool_row_face_style(state, theme)),
     ];
     if !args.is_empty() {
         spans.push(Span::styled(
