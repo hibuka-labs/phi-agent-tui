@@ -138,6 +138,7 @@ pub(super) fn push_replayed_message(app: &mut crate::app::App, msg: &ChatMessage
                     spans: None,
                     detail: None,
                     tool_state: None,
+                    process: false,
                 });
             }
             // Push tool call markers.
@@ -150,6 +151,7 @@ pub(super) fn push_replayed_message(app: &mut crate::app::App, msg: &ChatMessage
                         original: None,
                         detail: None,
                         tool_state: None,
+                        process: false,
                     });
                 }
             }
@@ -172,6 +174,7 @@ pub(super) fn push_replayed_message(app: &mut crate::app::App, msg: &ChatMessage
                 original: None,
                 detail: None,
                 tool_state: None,
+                process: false,
             });
         }
         _ => {} // System / Custom — machine context, not conversation; skip.

@@ -98,6 +98,16 @@ pub(super) async fn drain_input(
                                 // Don't send to agent, don't count as user message.
                                 break;
                             }
+                            // /audit: the audit view draws the process rows
+                            // the default view skips (design §3.2). Built-in —
+                            // it steers shell display state; wording is the
+                            // product's (CopyTable slot).
+                            if text.trim() == "/audit" {
+                                app.audit_view = !app.audit_view;
+                                let notice = (app.copy.audit_toggled)(app.audit_view);
+                                app.set_notice(notice);
+                                break;
+                            }
                             // /upgrade: manual update check + display
                             // result. The command exists only when the
                             // product ships an update slot (its `/`
@@ -542,6 +552,14 @@ fn try_mid_turn_command(
     commands: &[CommandSpec],
     event_tx: &mpsc::UnboundedSender<TuiEvent>,
 ) -> bool {
+    // The shell's own `/audit` flips live — the debug view is exactly what
+    // gets reached for mid-turn.
+    if text.trim() == "/audit" {
+        app.audit_view = !app.audit_view;
+        let notice = (app.copy.audit_toggled)(app.audit_view);
+        app.set_notice(notice);
+        return true;
+    }
     let Some(spec) = commands.iter().find(|c| c.mid_turn && c.matches(text)) else {
         return false;
     };

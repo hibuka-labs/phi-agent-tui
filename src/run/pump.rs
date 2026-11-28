@@ -178,13 +178,22 @@ pub(super) async fn pump(
                 "tui: child_result event routed"
             );
             match route {
-                ChildResultRoute::Notice { notice } => app.push_system(&notice),
+                ChildResultRoute::Notice { notice, echo } => {
+                    // 回声（done/closed）是过程行；带报告或报错的才占屏。
+                    if echo {
+                        app.push_system_process(&notice);
+                    } else {
+                        app.push_system(&notice);
+                    }
+                }
                 ChildResultRoute::Hold { notice } => app.set_notice(notice),
                 ChildResultRoute::Inject { notice, input } => {
                     // A batch means every child returned — settle the panel
-                    // before the synthetic run starts.
+                    // before the synthetic run starts. The injection notice is
+                    // plumbing (the reports themselves ride the synthetic
+                    // user turn): process row.
                     app.mark_all_sub_agents_finished();
-                    app.push_system(&notice);
+                    app.push_system_process(&notice);
                     if cmd_tx
                         .send(Cmd::Run {
                             input,
@@ -208,7 +217,7 @@ pub(super) async fn pump(
     {
         tracing::info!("tui: flush_when_idle -> injecting batch");
         app.mark_all_sub_agents_finished();
-        app.push_system(&notice);
+        app.push_system_process(&notice);
         if cmd_tx
             .send(Cmd::Run {
                 input,
@@ -233,7 +242,8 @@ pub(super) async fn pump(
     // side effects.
     if let Some((notice, input)) = app.take_bg_wake(Instant::now()) {
         tracing::info!("tui: bg_wake -> injecting background task report");
-        app.push_system(&notice);
+        // Plumbing notice (the report rides the synthetic turn): process row.
+        app.push_system_process(&notice);
         if cmd_tx
             .send(Cmd::Run {
                 input,

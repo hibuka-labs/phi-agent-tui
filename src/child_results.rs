@@ -33,6 +33,10 @@ pub enum ChildResultRoute {
     Notice {
         /// Transcript text.
         notice: String,
+        /// A pure lifecycle echo (`done`/`closed`, no report text) — process
+        /// bookkeeping, not a finding. The default view skips echoes; the
+        /// report-bearing forms (summary, errors) stand.
+        echo: bool,
     },
     /// The parent is mid-turn: the batch was held until the turn ends; show
     /// a status-bar notice.
@@ -78,6 +82,9 @@ impl ChildResultRouter {
                 summary,
             } => ChildResultRoute::Notice {
                 notice: progress_notice(&agent_path, &status, summary.as_deref()),
+                // Echo = no report text and not a failure: 「sub-agent x done」
+                // 这类纯回声是过程；失败行永不让位（宁多显示不静默漏）。
+                echo: summary.is_none() && status != "error",
             },
             phi_agent::ChildResultRoute::Held { held } => ChildResultRoute::Hold {
                 notice: format!(

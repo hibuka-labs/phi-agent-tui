@@ -653,6 +653,7 @@ fn cancel_rescue_refuses_once_output_landed() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     assert_eq!(app.take_cancel_rescue(), None);
     assert!(

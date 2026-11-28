@@ -29,6 +29,8 @@ pub mod approval;
 pub mod bg_wake;
 pub mod child_results;
 pub mod clipboard_image;
+pub mod copy;
+pub mod display;
 pub mod exit_dump;
 pub mod frame_log;
 pub mod handlers;
@@ -48,10 +50,12 @@ pub mod task_view;
 #[cfg(unix)]
 pub mod term_guard;
 pub mod theme;
+mod thinking_hold;
 pub mod tips;
 
 pub use app::PendingImage;
 pub use approval::{ApprovalItem, ApprovalModeSwitch, RuntimeApprovalMode};
+pub use display::ToolDisplay;
 pub use exit_dump::{ExitDumpMode, SessionFacts};
 pub use interact_slot::{CancelSource, InteractSlot};
 pub use interaction::{
@@ -59,9 +63,9 @@ pub use interaction::{
 };
 pub use run::run;
 pub use shell::{
-    ApprovalCopy, CommandAction, CommandFuture, CommandSpec, ConsentProbe, CopyFacts, CopyMode,
-    CopyNums, CopyOne, CopyPair, CopyRisk, CopyTable, CurrentSession, FrameLogPaths, Keymap,
-    NoticeProbe, PanelTick, PromptFallbackFn, PromptSource, ReopenHook, RouteOutcome,
+    ApprovalCopy, CommandAction, CommandFuture, CommandSpec, ConsentProbe, CopyFacts, CopyFlag,
+    CopyMode, CopyNums, CopyOne, CopyPair, CopyRisk, CopyTable, CurrentSession, FrameLogPaths,
+    Keymap, NoticeProbe, PanelTick, PromptFallbackFn, PromptSource, ReopenHook, RouteOutcome,
     SessionArchivedFn, SessionBoot, SessionBootFn, SessionEndFn, SessionEnumerateFn, SessionIo,
     SessionRestoreFn, SessionRow, ShellFlow, ShellHandles, ShellSpec, SkillBridge, SkillRebakeFn,
     SkillRouteFn, StatusFace, SubmitHook, Synthetic, TaskFuture, TickFacts, TickOut, TipsFetchFn,

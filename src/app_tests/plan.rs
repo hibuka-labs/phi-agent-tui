@@ -58,6 +58,7 @@ fn plan_update_moves_the_block_to_the_tail() {
         text: "follow-up work lands under the plan".to_string(),
         kind: LineKind::Normal,
         tool_state: None,
+        process: false,
     });
     app.handle_event(TuiEvent::Runtime(plan(
         "目标",

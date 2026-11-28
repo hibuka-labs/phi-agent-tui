@@ -32,7 +32,7 @@ fn progress_event_is_display_only() {
     let mut router = ChildResultRouter::new();
 
     match router.on_event(true, progress("root/analyze-pi", "ok", Some("完成了分析"))) {
-        ChildResultRoute::Notice { notice } => {
+        ChildResultRoute::Notice { notice, .. } => {
             assert!(notice.contains("analyze-pi"), "{notice}");
             assert!(notice.contains("完成了分析"), "{notice}");
         }
@@ -48,7 +48,7 @@ fn progress_without_summary_falls_back_to_status_word() {
     let mut router = ChildResultRouter::new();
 
     match router.on_event(false, progress("root/w", "ok", None)) {
-        ChildResultRoute::Notice { notice } => {
+        ChildResultRoute::Notice { notice, .. } => {
             assert!(notice.contains("w"), "{notice}");
             assert!(notice.contains("done"), "{notice}");
         }
@@ -56,12 +56,12 @@ fn progress_without_summary_falls_back_to_status_word() {
     }
 
     match router.on_event(false, progress("root/e", "error", None)) {
-        ChildResultRoute::Notice { notice } => assert!(notice.contains("failed"), "{notice}"),
+        ChildResultRoute::Notice { notice, .. } => assert!(notice.contains("failed"), "{notice}"),
         other => panic!("expected Notice, got {other:?}"),
     }
 
     match router.on_event(false, progress("root/c", "closed", None)) {
-        ChildResultRoute::Notice { notice } => assert!(notice.contains("closed"), "{notice}"),
+        ChildResultRoute::Notice { notice, .. } => assert!(notice.contains("closed"), "{notice}"),
         other => panic!("expected Notice, got {other:?}"),
     }
 }
@@ -70,7 +70,7 @@ fn progress_without_summary_falls_back_to_status_word() {
 fn notice_uses_short_name_without_root_prefix() {
     let mut router = ChildResultRouter::new();
     match router.on_event(false, progress("root/analyze-deepseek", "ok", None)) {
-        ChildResultRoute::Notice { notice } => {
+        ChildResultRoute::Notice { notice, .. } => {
             assert!(notice.contains("analyze-deepseek"), "{notice}");
             assert!(!notice.contains("root/"), "{notice}");
         }
@@ -237,4 +237,62 @@ fn report_under_cap_is_passed_through_verbatim() {
         }
         other => panic!("expected inject, got {other:?}"),
     }
+}
+
+/// protects: the echo flag separates 「sub-agent x done」 (process bookkeeping,
+/// default view skips) from report-bearing and failure rows (they stand —
+/// design §3.2 不画但留 + 宁多显示不静默漏). fails_when: a failure is marked
+/// echo, or a summary row is.
+#[test]
+fn lifecycle_echoes_hide_but_reports_and_failures_stand() {
+    use phi_agent::{ChildReport, ChildResultEvent};
+    let mut router = ChildResultRouter::new();
+    let cases: Vec<(ChildResultEvent, bool)> = vec![
+        (
+            ChildResultEvent::Progress {
+                agent_path: "root/a".into(),
+                status: "ok".into(),
+                summary: None,
+            },
+            true,
+        ),
+        (
+            ChildResultEvent::Progress {
+                agent_path: "root/a".into(),
+                status: "ok".into(),
+                summary: Some("the finding".into()),
+            },
+            false,
+        ),
+        (
+            ChildResultEvent::Progress {
+                agent_path: "root/a".into(),
+                status: "error".into(),
+                summary: None,
+            },
+            false,
+        ),
+        (
+            ChildResultEvent::Progress {
+                agent_path: "root/a".into(),
+                status: "closed".into(),
+                summary: None,
+            },
+            true,
+        ),
+    ];
+    for (event, want) in cases {
+        match router.on_event(false, event) {
+            ChildResultRoute::Notice { echo, notice, .. } => {
+                assert_eq!(echo, want, "echo flag for {notice}")
+            }
+            other => panic!("expected Notice, got {other:?}"),
+        }
+    }
+    let _ = ChildReport {
+        agent_path: "root/a".into(),
+        status: "ok".into(),
+        result: None,
+        message: String::new(),
+    };
 }

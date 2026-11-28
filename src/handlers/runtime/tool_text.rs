@@ -668,3 +668,123 @@ pub(super) fn settle_tool_call(
     }
     same_block
 }
+
+/// The human label a conclusion row wears (design §4): the tool's result
+/// head re-read as a sentence. Display projection only — `raw` keeps the
+/// tool's own answer whole, this only decides what the row spells.
+///
+/// Shapes pinned from live session logs; anything unrecognised comes back
+/// `None` and the caller keeps today's head display (unrecognised heads fall back untouched).
+pub(super) fn conclusion_label(tool: &str, summary: &str) -> Option<String> {
+    let head = summary.lines().next().unwrap_or("");
+    // Labels are fixed UI copy and go English (i18n: the rest of the chrome
+    // is English too). Pluralization matches "thinking - N lines".
+    fn plural(n: u64, one: &'static str, many: &'static str) -> &'static str {
+        if n == 1 { one } else { many }
+    }
+    match tool {
+        // `File: /path/x.md (lines 1-29 of 29)`
+        "read_file" => {
+            let rest = head.strip_prefix("File: ")?;
+            let (path, tail) = rest.split_once(" (lines ")?;
+            let n = tail
+                .trim_end_matches(')')
+                .rsplit_once(" of ")?
+                .1
+                .parse::<u64>()
+                .ok()?;
+            let name = std::path::Path::new(path).file_name()?.to_str()?;
+            Some(format!("read {name} ({n} {})", plural(n, "line", "lines")))
+        }
+        // `20 match(es) for 'pattern':`
+        "search_content" => {
+            let (n, rest) = head.split_once(" match(es) for '")?;
+            let n: u64 = n.trim().parse().ok()?;
+            let pattern = rest.strip_suffix("':")?;
+            Some(format!(
+                "found {n} {} ({pattern})",
+                plural(n, "match", "matches")
+            ))
+        }
+        // `Listing '.' (19 files, 20 dirs):`
+        "list_files" => {
+            let rest = head.strip_prefix("Listing ")?;
+            let (path, tail) = rest.split_once(" (")?;
+            let n = tail.split_once(" files")?.0.parse::<u64>().ok()?;
+            let path = path.trim_matches('\'');
+            Some(format!(
+                "listed {n} {} ({path})",
+                plural(n, "file", "files")
+            ))
+        }
+        // `Repository layout (1 module, 126 files):`
+        "repo_map" => {
+            let tail = head
+                .strip_prefix("Repository layout (")?
+                .strip_suffix("):")?;
+            let (modules, files) = tail.split_once(", ")?;
+            let k = modules
+                .split_once(" module")?
+                .0
+                .trim()
+                .parse::<u64>()
+                .ok()?;
+            let n = files.split_once(" files")?.0.trim().parse::<u64>().ok()?;
+            Some(format!(
+                "repo map ({} {}, {} {})",
+                k,
+                plural(k, "module", "modules"),
+                n,
+                plural(n, "file", "files")
+            ))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod conclusion_label_tests {
+    use super::conclusion_label;
+
+    /// protects: the four high-frequency conclusion labels re-read the real
+    /// result heads as sentences (design §4). fails_when: a label drifts
+    /// from the pinned form. no_claim: the payload's body.
+    #[test]
+    fn labels_re_read_the_real_heads() {
+        assert_eq!(
+            conclusion_label(
+                "read_file",
+                "File: /a/b/phimint-code-review.md (lines 1-29 of 29)\n     1|---"
+            ),
+            Some("read phimint-code-review.md (29 lines)".to_string())
+        );
+        assert_eq!(
+            conclusion_label(
+                "search_content",
+                "20 match(es) for 'VerifyGate|ledger':\nsrc/x.rs:1: hit"
+            ),
+            Some("found 20 matches (VerifyGate|ledger)".to_string())
+        );
+        assert_eq!(
+            conclusion_label("list_files", "Listing '.' (19 files, 20 dirs):\n  .git/"),
+            Some("listed 19 files (.)".to_string())
+        );
+        assert_eq!(
+            conclusion_label("repo_map", "Repository layout (1 module, 126 files):\n  ./"),
+            Some("repo map (1 module, 126 files)".to_string())
+        );
+    }
+
+    /// protects: an unrecognised head (or a tail tool) falls back to the
+    /// caller's stock display instead of guessing (unrecognised heads fall back untouched).
+    /// fails_when: the label fn fabricates a sentence out of noise.
+    #[test]
+    fn unknown_heads_fall_back() {
+        assert_eq!(
+            conclusion_label("diagnostics", "No LSP server is registered"),
+            None
+        );
+        assert_eq!(conclusion_label("read_file", "weird shape here"), None);
+        assert_eq!(conclusion_label("task_output", "any text"), None);
+    }
+}

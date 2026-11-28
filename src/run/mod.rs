@@ -208,6 +208,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         popup_style,
         keymap,
         copy,
+        tool_display,
         commands,
         title_gen,
         mut startup_notices,
@@ -496,6 +497,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         app.set_popup_style(popup_style);
         app.set_keymap(keymap);
         app.set_copy(copy.clone());
+        app.set_tool_display(tool_display);
         app.set_workspace_root(workspace.clone());
         // Input history (#7): fill the recall ring from the product's file
         // before the first key can reach it. Cloned: the loop rebuilds the

@@ -17,6 +17,7 @@ fn filler(text: &str) -> OutputLine<ShellToken> {
         text: text.to_string(),
         kind: LineKind::Normal,
         tool_state: None,
+        process: false,
     }
 }
 

@@ -317,6 +317,7 @@ fn sweep_removes_corresponding_transcripts() {
             original: None,
             detail: None,
             tool_state: None,
+            process: false,
         }],
     );
 
@@ -634,6 +635,10 @@ fn done_receipt_row_keeps_its_ledger_marker_and_never_spins() {
     app.sub_agents.insert("root/auth".to_string(), state);
     app.mark_sub_agent_finished("root/auth", SubAgentStatus::Done);
 
+    // The ledger row is a process row now (design §3.2: the default view
+    // skips it, the panel keeps the fact) — draw the audit view to inspect
+    // its form; the default-view visibility is pinned in process_rows tests.
+    app.audit_view = true;
     let snap = crate::render::snapshot_text(&mut app, 100, 30);
     // The receipt row is a permanent ledger marker, grep-able after the panel
     // row is swept: its `*` is content, not a state-glyph slot. A done row
@@ -817,6 +822,7 @@ fn the_sweep_never_runs_while_siblings_still_run() {
             original: None,
             detail: None,
             tool_state: None,
+            process: false,
         }],
     );
     insert_mock_agent(&mut app, "root/db", "db", SubAgentStatus::Running);

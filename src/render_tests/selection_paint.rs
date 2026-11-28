@@ -64,6 +64,7 @@ fn push_line(app: &mut App, text: &str) {
         text: text.into(),
         kind: LineKind::Normal,
         tool_state: None,
+        process: false,
     });
 }
 

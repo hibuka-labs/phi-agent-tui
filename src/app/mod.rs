@@ -536,6 +536,12 @@ pub struct App {
     pub(crate) keymap: Keymap,
     /// Product wording for the shell chrome (`ShellSpec.copy`).
     pub(crate) copy: CopyTable,
+    /// Product tool display classification (`ShellSpec.tool_display`) — the
+    /// 呈现档 exception list (display only).
+    pub(crate) tool_display: crate::display::ToolDisplay,
+    /// The audit view draws the process rows the default view skips
+    /// (`/audit`, design §3.2 不画但留).
+    pub(crate) audit_view: bool,
     /// Output pane rect `(x, y, w, h)` in cells, refreshed each draw so mouse
     /// events can be hit-tested against the transcript.
     pub(crate) output_area: Option<(u16, u16, u16, u16)>,
@@ -723,6 +729,8 @@ impl App {
             theme: Theme::default(),
             keymap: Keymap::default(),
             copy: CopyTable::default(),
+            tool_display: crate::display::ToolDisplay::default(),
+            audit_view: false,
             output_area: None,
             visual_map: VisualMap::new(),
             stream: StreamState::new(DEFAULT_WRAP_WIDTH),
@@ -880,6 +888,23 @@ impl App {
     /// Set the product wording table (startup wiring from `ShellSpec`).
     pub fn set_copy(&mut self, copy: CopyTable) {
         self.copy = copy;
+    }
+
+    /// Set the product display classification (startup wiring from
+    /// `ShellSpec`).
+    pub fn set_tool_display(&mut self, tool_display: crate::display::ToolDisplay) {
+        self.tool_display = tool_display;
+    }
+
+    /// A system row the default view skips (design §3.2 不画但留): process
+    /// bookkeeping — lifecycle echoes, ledger markers, batch plumbing. The
+    /// rows stay committed; `/audit` and the exit dump draw them.
+    pub fn push_system_process(&mut self, text: &str) {
+        let start = self.transcript.output.len();
+        self.push_system(text);
+        for row in &mut self.transcript.output[start..] {
+            row.process = true;
+        }
     }
 
     /// Set the `@`/`/` popup band style (startup wiring from config).

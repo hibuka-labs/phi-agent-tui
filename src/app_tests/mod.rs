@@ -10,6 +10,7 @@ mod notice_tips;
 mod paste_images;
 mod pick;
 mod plan;
+mod process_rows;
 mod queue_steering;
 mod scroll_guard;
 mod selection_menu;

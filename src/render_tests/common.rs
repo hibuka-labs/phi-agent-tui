@@ -14,6 +14,7 @@ pub(super) fn populated_app() -> App {
             text: format!("streamed line {i}"),
             kind: LineKind::Normal,
             tool_state: None,
+            process: false,
         });
     }
     app.transcript.push(OutputLine {
@@ -23,6 +24,7 @@ pub(super) fn populated_app() -> App {
         text: "* [sub/1] read_file {\"path\":\"src/lib.rs\"}".into(),
         kind: LineKind::Tool,
         tool_state: None,
+        process: false,
     });
     app.transcript.push(OutputLine {
         spans: None,
@@ -31,6 +33,7 @@ pub(super) fn populated_app() -> App {
         text: "  ⛔ execute_command denied".into(),
         kind: LineKind::Error,
         tool_state: None,
+        process: false,
     });
     app.composer.insert_str("hello\nworld");
     app.running = true;

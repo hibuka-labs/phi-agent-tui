@@ -88,6 +88,7 @@ fn window_range_shifts_by_scroll_offset() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     assert_eq!(app.viewport.window_range(100, 30), 70..100);
@@ -329,6 +330,7 @@ fn draw_with_selection_and_context_menu_does_not_panic() {
             text: format!("line {i}"),
             kind: LineKind::Normal,
             tool_state: None,
+            process: false,
         });
     }
     app.output_area = Some((0, 0, 80, 20));

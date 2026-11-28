@@ -98,6 +98,7 @@ fn committed_thought_folds_and_expands() {
         text: "line one".into(),
         kind: LineKind::Thought,
         tool_state: None,
+        process: false,
     });
     let text = snapshot_text(&mut app, 80, 24);
     // Line count + estimate (spec: the summary carries a line count and an
@@ -331,6 +332,7 @@ fn expanded_thought_rewraps_at_current_width() {
         text: "line one".into(),
         kind: LineKind::Thought,
         tool_state: None,
+        process: false,
     });
     app.show_thoughts = true;
     let text = snapshot_text(&mut app, 80, 24);
@@ -373,6 +375,7 @@ fn history_head_survives_fold_reflow_above_viewport() {
         text: "thought line 0".into(),
         kind: LineKind::Thought,
         tool_state: None,
+        process: false,
     });
     for i in 0..60 {
         app.transcript.push(OutputLine {
@@ -382,6 +385,7 @@ fn history_head_survives_fold_reflow_above_viewport() {
             text: format!("filler row {i}"),
             kind: LineKind::Normal,
             tool_state: None,
+            process: false,
         });
     }
     let _ = snapshot_text(&mut app, 80, 24); // establish viewport sizes
@@ -438,6 +442,7 @@ fn expanded_thought_with_tail() -> App {
         text: "thought line 0".into(),
         kind: LineKind::Thought,
         tool_state: None,
+        process: false,
     });
     for i in 0..6 {
         app.transcript.push(OutputLine {
@@ -447,6 +452,7 @@ fn expanded_thought_with_tail() -> App {
             text: format!("filler row {i}"),
             kind: LineKind::Normal,
             tool_state: None,
+            process: false,
         });
     }
     let _ = snapshot_text(&mut app, 80, 24); // establish viewport sizes

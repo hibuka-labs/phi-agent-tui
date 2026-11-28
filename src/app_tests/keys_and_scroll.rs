@@ -198,6 +198,7 @@ fn scroll_up_steps_from_bottom_not_noop() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     app.scroll_up();
@@ -216,6 +217,7 @@ fn scroll_down_reenters_follow_bottom() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     let step = app.viewport.page_step();
@@ -241,6 +243,7 @@ fn wheel_step_is_small_so_a_swipe_composes_smoothly() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     // A few wheel ticks walk a few lines each — not half a screen per tick.
@@ -267,6 +270,7 @@ fn keyboard_page_step_stays_half_screen_despite_wheel_step() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     app.viewport.set_visible(1000, 40); // a real render: 40-row pane

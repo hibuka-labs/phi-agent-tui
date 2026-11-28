@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use phi_agent::RegistrySnapshot;
 use phi_kernel_tools::background_shell::BackgroundTaskStatus;
-use phi_tui::lines::{LineKind, OutputLine};
+use phi_tui::lines::{LineDetail, LineKind, OutputLine};
 use phi_tui::stream::StreamState;
 use phi_tui::transcript::DEFAULT_WRAP_WIDTH;
 
@@ -37,6 +37,9 @@ pub(crate) struct ThinkingPanelState {
     pub(crate) lines: Vec<String>,
     pub(crate) agent: Option<String>,
     pub(crate) chars: usize,
+    /// `None` = tick the live clock (`thinking_since`); `Some` = freeze the
+    /// title on a settled duration (the held box, design §19).
+    pub(crate) elapsed_secs: Option<u64>,
 }
 
 /// One row of the combined task panel: sub-agents first (spawn order), then
@@ -118,7 +121,7 @@ impl App {
             .sub_agent_transcripts
             .entry(agent_path.to_string())
             .or_default();
-        child.extend(flushed);
+        coalesce_thought_folds(child, flushed);
         child.push(OutputLine {
             spans: None,
             original: None,
@@ -126,6 +129,7 @@ impl App {
             text: verdict.clone(),
             kind: LineKind::Tool,
             tool_state: None,
+            process: true,
         });
         // Root ledger marker — any pending root text precedes it.
         self.flush_pending();
@@ -136,6 +140,7 @@ impl App {
             text: verdict,
             kind: LineKind::Tool,
             tool_state: None,
+            process: true,
         });
 
         if matches!(status, SubAgentStatus::Failed { .. }) {
@@ -232,6 +237,7 @@ impl App {
                 text: format!("* [{p}] started"),
                 kind: LineKind::Tool,
                 tool_state: None,
+                process: true,
             });
         }
     }
@@ -594,6 +600,22 @@ impl App {
         }
     }
 
+    /// Commit flushed root stream rows, coalescing consecutive thought folds
+    /// into one (design 2026-11-28: consecutive thoughts coalesce——分段边界常是隐形的
+    /// （Progress/agent 切换都切段），两行摘要对读者毫无意义).
+    pub(crate) fn commit_root_stream_rows(&mut self, rows: Vec<OutputLine<ShellToken>>) {
+        coalesce_thought_folds(&mut self.transcript.output, rows);
+    }
+
+    /// [`Self::commit_root_stream_rows`] for a child transcript (子代同规则).
+    pub(crate) fn commit_child_stream_rows(&mut self, id: &str, rows: Vec<OutputLine<ShellToken>>) {
+        let target = self
+            .sub_agent_transcripts
+            .entry(id.to_string())
+            .or_default();
+        coalesce_thought_folds(target, rows);
+    }
+
     /// Commit any pending streaming text/thought into the transcript (thought
     /// first, then prose). Called on structural events and turn end.
     pub(crate) fn flush_pending(&mut self) {
@@ -603,19 +625,11 @@ impl App {
         let pending_agent = self.stream.pending_agent().map(|s| s.to_string());
         let flushed = self.stream.flush();
         // Route flushed lines to the correct transcript based on pending_agent
-        for line in flushed {
-            if let Some(ref agent_id) = pending_agent {
-                if !agent_id.is_empty() {
-                    self.sub_agent_transcripts
-                        .entry(agent_id.clone())
-                        .or_default()
-                        .push(line);
-                } else {
-                    self.transcript.push(line);
-                }
-            } else {
-                self.transcript.push(line);
-            }
+        // (one flush belongs to one stream — the whole batch goes to one
+        // target, so consecutive thought segments can coalesce).
+        match pending_agent.as_deref().filter(|id| !id.is_empty()) {
+            Some(id) => self.commit_child_stream_rows(id, flushed),
+            None => self.commit_root_stream_rows(flushed),
         }
         if had_text || had_thought {
             tracing::info!(
@@ -699,6 +713,11 @@ impl App {
     /// title already names the agent (`thinking - <id>`), and the `[<id>] `
     /// prefix is only for stream lines that land in the shared transcript.
     pub(crate) fn thinking_panel_state(&self) -> Option<ThinkingPanelState> {
+        // Design §19: a settled thought stays BOXED (its fold row stands
+        // down) until the next visible row — the held box is panel state too.
+        if let Some(held) = self.held_panel_state() {
+            return Some(held);
+        }
         match &self.task_panel.focus {
             FocusTarget::Input => {
                 if !self.stream.has_pending_thought() {
@@ -713,6 +732,7 @@ impl App {
                     lines: lines.to_vec(),
                     agent: None,
                     chars,
+                    elapsed_secs: None,
                 })
             }
             FocusTarget::TaskList(id) => {
@@ -735,6 +755,7 @@ impl App {
                     lines: lines.to_vec(),
                     agent: Some(agent),
                     chars,
+                    elapsed_secs: None,
                 })
             }
         }
@@ -898,6 +919,52 @@ impl App {
     /// whether a Tip may still ride behind it).
     pub fn status_fit(&self, width: usize) -> StatusFit {
         fit_lead(&self.status_leads(), width)
+    }
+}
+
+/// The coalescing engine behind [`App::commit_root_stream_rows`]: a thought
+/// fold settling right after another thought fold joins it (raw cat, counts
+/// summed) — the tail test IS the "nothing between" test, since any other
+/// commit lands after and breaks the run. Only thought folds coalesce:
+/// tool-result folds are per-call and never merge.
+fn coalesce_thought_folds(
+    target: &mut Vec<OutputLine<ShellToken>>,
+    rows: Vec<OutputLine<ShellToken>>,
+) {
+    for row in rows {
+        // The merge target is the last row the reader SEES: hidden process
+        // rows (status-bar calls, ledger echoes) sit between folds without
+        // being "between" to anyone reading the screen.
+        let visible_tail = target.iter_mut().rev().find(|r| !r.process);
+        if row.kind == LineKind::Thought
+            && let Some(LineDetail::Folded {
+                raw,
+                line_count,
+                char_count,
+                duration_secs,
+                ..
+            }) = &row.detail
+            && let Some(tail) = visible_tail
+            && tail.kind == LineKind::Thought
+            && let Some(LineDetail::Folded {
+                raw: tail_raw,
+                line_count: tail_lines,
+                char_count: tail_chars,
+                duration_secs: tail_secs,
+                ..
+            }) = &mut tail.detail
+        {
+            tail_raw.push_str("\n\n");
+            tail_raw.push_str(raw);
+            *tail_lines += line_count;
+            *tail_chars += char_count;
+            *tail_secs = match (*tail_secs, duration_secs) {
+                (Some(a), Some(b)) => Some(a + b),
+                (a, b) => a.or(*b),
+            };
+            continue;
+        }
+        target.push(row);
     }
 }
 

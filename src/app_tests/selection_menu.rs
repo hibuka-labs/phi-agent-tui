@@ -30,6 +30,7 @@ fn mouse_drag_selects_line_range() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     app.output_area = Some((0, 0, 100, 10));
@@ -56,6 +57,7 @@ fn mouse_drag_up_normalizes_selection() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     app.output_area = Some((0, 0, 100, 10));
@@ -77,6 +79,7 @@ fn click_outside_output_clears_selection() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.output_area = Some((0, 0, 10, 5));
     app.handle_mouse(MouseEventKind::Down(MouseButton::Left), 0, 0, 10, 5);
@@ -95,6 +98,7 @@ fn selection_text_clamps_stale_indices() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     // A head whose rows vanished extends to the end of the surviving row.
     app.selection_state.selection = Some(sel((0, 0), (5, 0)));
@@ -118,6 +122,7 @@ fn mouse_drag_slices_at_char_precision() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     app.output_area = Some((0, 0, 100, 10));
@@ -143,6 +148,7 @@ fn double_click_selects_the_word_run() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.output_area = Some((0, 0, 100, 5));
     app.handle_mouse(MouseEventKind::Down(MouseButton::Left), 2, 0, 100, 5);
@@ -164,6 +170,7 @@ fn triple_click_selects_the_wrapped_block() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.transcript.push(OutputLine {
         spans: None,
@@ -172,6 +179,7 @@ fn triple_click_selects_the_wrapped_block() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     // Post-render state: one logical line wrapped into two visual rows.
     app.visual_map
@@ -201,6 +209,7 @@ fn drag_after_double_click_reanchors_at_press_point() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.output_area = Some((0, 0, 100, 5));
     app.handle_mouse(MouseEventKind::Down(MouseButton::Left), 0, 0, 100, 5);
@@ -233,6 +242,7 @@ fn edge_autoscroll_scrolls_and_extends_head() {
             kind: LineKind::Normal,
             detail: None,
             tool_state: None,
+            process: false,
         });
     }
     app.viewport.set_visible(10, 5);
@@ -276,6 +286,7 @@ fn selection_text_rejoins_soft_wrap_seams() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.visual_map
         .push_seamed(0, "hello".to_string(), Seam::Break);
@@ -364,6 +375,7 @@ fn right_click_opens_menu_and_enter_copies() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.output_area = Some((0, 0, 10, 10));
     app.handle_mouse(MouseEventKind::Down(MouseButton::Left), 0, 0, 20, 20);
@@ -393,6 +405,7 @@ fn context_menu_arrows_move_highlight_and_esc_closes() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.output_area = Some((0, 0, 10, 10));
     app.handle_mouse(MouseEventKind::Down(MouseButton::Left), 0, 0, 20, 20);
@@ -417,6 +430,7 @@ fn clicking_menu_copy_item_copies_and_closes() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.output_area = Some((0, 0, 10, 10));
     app.selection_state.selection = Some(sel((0, 0), (0, 0)));
@@ -446,6 +460,7 @@ fn clicking_menu_cancel_item_closes_without_copy() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.output_area = Some((0, 0, 10, 10));
     app.selection_state.selection = Some(sel((0, 0), (0, 0)));
@@ -470,6 +485,7 @@ fn clicking_outside_menu_closes_it_and_restarts_selection() {
         kind: LineKind::Normal,
         detail: None,
         tool_state: None,
+        process: false,
     });
     app.output_area = Some((0, 0, 10, 10));
     app.selection_state.selection = Some(sel((0, 0), (0, 0)));

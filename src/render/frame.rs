@@ -404,6 +404,8 @@ pub(super) fn status_bar_right(app: &App) -> Option<(String, Style)> {
 
 /// The live thinking panel: bordered, internally scrolling (last lines of the
 /// pending thought), title carries spinner / agent / elapsed / token estimate.
+/// `elapsed_secs` freezes the title clock (the held box of design §19);
+/// `None` ticks the live `thinking_since` clock.
 pub(super) fn render_thinking_panel(
     f: &mut Frame,
     app: &App,
@@ -411,15 +413,17 @@ pub(super) fn render_thinking_panel(
     lines: &[String],
     agent: Option<&str>,
     chars: usize,
+    elapsed_secs: Option<u64>,
 ) {
     let dim = Style::default().fg(app.theme().faint);
     let spinner = app.spinner_char();
     // Per-stream timer (`""` = root, matching the agent_id routing key).
     let key = agent.unwrap_or("");
-    let elapsed = app
-        .thinking_since
-        .get(key)
-        .map_or(0, |t| t.elapsed().as_secs() + 1);
+    let elapsed = elapsed_secs.unwrap_or_else(|| {
+        app.thinking_since
+            .get(key)
+            .map_or(0, |t| t.elapsed().as_secs() + 1)
+    });
     let mut title = vec![Span::styled(format!("{spinner} thinking"), dim)];
     if let Some(id) = agent {
         title.push(Span::styled(format!(" - {id}"), dim));

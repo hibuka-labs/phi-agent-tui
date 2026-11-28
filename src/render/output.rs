@@ -56,6 +56,22 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
     // Row bookkeeping (visual row -> output index + plain text for copy) in
     // one aligned map; tail/panel rows are unselectable. See `phi_tui::visual`.
     let mut visual_map = phi_tui::visual::VisualMap::with_capacity(committed + 32);
+    // The focused child view opens on its task (2026-11-28): a visible anchor
+    // row so the transcript never starts in the void ("sometimes only
+    // thinking, then blanks" — the hidden call rows emptied the opener).
+    // Render chrome derived from the panel state, never committed to the
+    // record — the child's rows stay pristine.
+    if is_sub_agent
+        && let Some(id) = focused_agent.as_deref()
+        && let Some(state) = app.sub_agents.get(id)
+    {
+        let anchor = format!("task started: {}", state.name);
+        visual_map.push_unselectable(anchor.clone());
+        lines.push(Line::from(Span::styled(
+            anchor,
+            style_for(LineKind::System, app.theme()),
+        )));
+    }
 
     // --- committed output ---
     // Stylesheet for this frame (resolved once at startup): every
@@ -106,6 +122,20 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
             i = end;
         }
     }
+    // Design §19 (box handoff): while the boxed panel still holds the last
+    // thought, its summary row stands down — the box IS the thought's face.
+    // Fallback: when the panel cannot fit this terminal, the summary draws
+    // as usual; the thought is never lost, only its face changes.
+    let held_row: Option<usize> = {
+        let panel_fits = !app.show_thoughts
+            && f.area().height >= MIN_PANEL_TERM_H
+            && height >= (THINKING_PANEL_H + MIN_PANEL_HISTORY_ROWS) as usize;
+        if panel_fits {
+            app.held_thought_fold().map(|h| h.index)
+        } else {
+            None
+        }
+    };
     let mut fold_skip_to: Option<usize> = None;
     for i in 0..committed {
         // The fold marker stands in for the hidden middle of a long message.
@@ -126,6 +156,15 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                 continue;
             }
             fold_skip_to = None;
+        }
+        // Process rows (design §3.2 不画但留): committed, not drawn in the
+        // default view — `/audit` draws them, and so does the exit dump (it
+        // reads the buffer, not the frame). A hidden row leaves NOTHING on
+        // screen: with the read family fully hidden, keeping their block
+        // spacers turned the view into blank deserts (session
+        // 20261128_7a506544) — visible rhythm comes from visible rows only.
+        if transcript[i].process && !app.audit_view {
+            continue;
         }
         // Block spacer. Render-time only: it is a row on the screen and not a
         // row in `transcript.output`, so history, selection indices,
@@ -246,6 +285,12 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                     // full text in `detail.raw`.
                     if kind == LineKind::Thought {
                         if !app.show_thoughts {
+                            // Held by the boxed panel this frame (design
+                            // §19): the box shows the full text, so the
+                            // summary row waits for the handoff.
+                            if held_row == Some(i) {
+                                continue;
+                            }
                             // No leading `>`: that is the user line's marker
                             // (transcript.rs `push_user`) and a summary that
                             // starts with `>` reads as something you typed.
@@ -523,6 +568,13 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
         app.viewport
             .set_visible_moved(total, height, preferred_head);
     }
+    // 钉尾（B）：思考框坐在流水尾部的占位行上，必须在窗内。尾缩冻结
+    // （收框时的 hold）会把 follow_bottom 摘掉、冻住窗口头，下一段思考的
+    // 就被甩到窗外——一帧有框一帧留白。只在读者本来就在底部时钉：
+    // 上翻看历史的人不抢他的位置（框随内容滚走是既有设计）。
+    if panel.is_some() && app.viewport.scroll_offset == 0 && !app.viewport.pin_top {
+        app.viewport.pin_tail();
+    }
     let window = app.viewport.window_range(total, height);
 
     // The panel's screen rect = where its placeholder rows land in the window.
@@ -555,6 +607,7 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
             &state.lines,
             state.agent.as_deref(),
             state.chars,
+            state.elapsed_secs,
         );
     }
 }

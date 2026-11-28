@@ -104,6 +104,7 @@ impl App {
                 text: line,
                 kind: LineKind::Error,
                 tool_state: None,
+                process: false,
             });
         }
     }
@@ -126,6 +127,7 @@ impl App {
                 text: line,
                 kind: LineKind::Notice,
                 tool_state: None,
+                process: false,
             });
         }
     }
@@ -150,6 +152,7 @@ impl App {
             text: text.to_string(),
             kind: LineKind::System,
             tool_state: None,
+            process: false,
         });
     }
 
@@ -192,6 +195,7 @@ impl App {
                     text,
                     kind: LineKind::System,
                     tool_state: None,
+                    process: false,
                 });
             }
         } else if std::mem::take(&mut self.final_status_pending) && end != TurnEnd::Command {
@@ -246,6 +250,7 @@ impl App {
                 ),
                 kind: LineKind::System,
                 tool_state: None,
+                process: false,
             });
         }
         self.running = false;

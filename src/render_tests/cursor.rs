@@ -51,6 +51,7 @@ fn real_cursor_sits_on_composer_caret_across_scroll_and_typing() {
             text: format!("history row {i} 一些中文内容"),
             kind: LineKind::Normal,
             tool_state: None,
+            process: false,
         });
     }
 

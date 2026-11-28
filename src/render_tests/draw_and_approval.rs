@@ -31,6 +31,7 @@ fn draw_empty_and_scrolled_states() {
             text: format!("long line {i}"),
             kind: LineKind::Normal,
             tool_state: None,
+            process: false,
         });
     }
     app.viewport.follow_bottom = false;

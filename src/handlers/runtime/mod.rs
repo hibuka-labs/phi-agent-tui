@@ -13,8 +13,8 @@ mod tool_text;
 
 pub(crate) use tool_text::agent_prefix;
 use tool_text::{
-    bg_start_result_label, build_tool_detail, notice_line, result_head_label, settle_tool_call,
-    spawn_result_label, tool_invocation_text,
+    bg_start_result_label, build_tool_detail, conclusion_label, notice_line, result_head_label,
+    settle_tool_call, spawn_result_label, tool_invocation_text,
 };
 
 use std::time::Instant;
@@ -62,10 +62,7 @@ impl App {
                             .get(id)
                             .is_some_and(|s| s.has_pending_thought());
                         let flushed = self.push_child_text(id, &text);
-                        self.sub_agent_transcripts
-                            .entry(id.to_string())
-                            .or_default()
-                            .extend(flushed);
+                        self.commit_child_stream_rows(id, flushed);
                         // push_text implicitly flushes a pending thought first
                         // (StreamState-internal, invisible to flush_pending) —
                         // retire this stream's panel timer so the elapsed
@@ -77,9 +74,7 @@ impl App {
                     None => {
                         let had_thought = self.stream.has_pending_thought();
                         let flushed = self.stream.push_text(&text, agent_id.as_deref());
-                        for line in flushed {
-                            self.transcript.push(line);
-                        }
+                        self.commit_root_stream_rows(flushed);
                         // push_text implicitly flushes a pending thought first
                         // (StreamState-internal, invisible to flush_pending) —
                         // retire this stream's panel timer so the elapsed
@@ -108,10 +103,7 @@ impl App {
                         let flushed_thought = flushed
                             .iter()
                             .any(|l| l.kind == phi_tui::lines::LineKind::Thought);
-                        self.sub_agent_transcripts
-                            .entry(id.to_string())
-                            .or_default()
-                            .extend(flushed);
+                        self.commit_child_stream_rows(id, flushed);
                         if !was || flushed_thought {
                             self.thinking_since.insert(id.to_string(), Instant::now());
                         }
@@ -124,9 +116,7 @@ impl App {
                         let flushed_thought = flushed
                             .iter()
                             .any(|l| l.kind == phi_tui::lines::LineKind::Thought);
-                        for line in flushed {
-                            self.transcript.push(line);
-                        }
+                        self.commit_root_stream_rows(flushed);
                         if !was || flushed_thought {
                             self.thinking_since.insert(String::new(), Instant::now());
                         }
@@ -145,10 +135,7 @@ impl App {
                 // its text lands above the invocation line in its transcript.
                 if let Some(id) = agent_id.as_deref().filter(|id| !id.is_empty()) {
                     let flushed = self.flush_child_stream(id);
-                    self.sub_agent_transcripts
-                        .entry(id.to_string())
-                        .or_default()
-                        .extend(flushed);
+                    self.commit_child_stream_rows(id, flushed);
                 }
                 // Fresh tool call → drop any progress from the previous one.
                 self.live_progress = None;
@@ -194,14 +181,21 @@ impl App {
                     // when settled). Keeping a stable placeholder means the
                     // line's plain text is self-describing in the log.
                     let text = format!("* {body}");
-                    let line = OutputLine {
+                    let mut line = OutputLine {
                         spans: None,
                         original: None,
                         detail,
                         text,
                         kind: LineKind::Tool,
                         tool_state: Some(ToolState::Running),
+                        process: false,
                     };
+                    // display class（design §3.2 committed-not-drawn）：a hide_calls tool，
+                    // its call row is a process row——照常入账，the default view skips it，/audit 与
+                    // exit dump 照画。子代 transcript 与主交互区同规则。
+                    if self.tool_display.hides_call(&tool_name) {
+                        line.process = true;
+                    }
                     // Route to the correct transcript
                     if let Some(id) = agent_id.as_deref() {
                         if !id.is_empty() {
@@ -297,6 +291,27 @@ impl App {
                             meta_head: MetaHead::None,
                         });
                         (format!("  {prefix}< {body}"), LineKind::ToolResult, detail)
+                    } else if let Some(label) = conclusion_label(&tool_name, &summary) {
+                        // 结论行（design §4）：the human label replaces the machine head。标签只是
+                        // 标签——raw 一字不改写，the body owns every row from the first
+                        // （MetaHead::None），expansion is the tool's own words。
+                        let max_cols = self.transcript.wrap_width().saturating_sub(20).max(40);
+                        let raw = summary.clone();
+                        let line_count = raw.lines().count();
+                        let char_count = raw.chars().count();
+                        let folds = !raw.is_empty() && (line_count > 1 || char_count > max_cols);
+                        let detail = if folds {
+                            Some(LineDetail::Folded {
+                                raw,
+                                line_count,
+                                char_count,
+                                duration_secs: None,
+                                meta_head: MetaHead::None,
+                            })
+                        } else {
+                            None
+                        };
+                        (format!("  {prefix}< {label}"), LineKind::ToolResult, detail)
                     } else {
                         let max_cols = self.transcript.wrap_width().saturating_sub(20).max(40);
                         // The result text is the tool's own answer and is never
@@ -367,14 +382,23 @@ impl App {
                         };
                         (text, LineKind::ToolResult, detail)
                     };
-                    let line = OutputLine {
+                    let mut line = OutputLine {
                         spans: None,
                         original: None,
                         detail,
                         text,
                         kind,
                         tool_state: None,
+                        process: false,
                     };
+                    // Display-class result switch (design 2026-11-28: call
+                    // and result hide independently): a result head that
+                    // only restates the act leaves no row either — committed
+                    // as usual, `/audit` draws it. Denial/failure rows (Error)
+                    // never get hidden (prefer showing over silently dropping).
+                    if kind == LineKind::ToolResult && self.tool_display.hides_result(&tool_name) {
+                        line.process = true;
+                    }
                     // Route to the correct transcript
                     if let Some(id) = agent_id.as_deref() {
                         if !id.is_empty() {
@@ -464,6 +488,7 @@ impl App {
                         text,
                         kind: LineKind::Plan,
                         tool_state: None,
+                        process: false,
                     });
                 }
                 for item in &plan {
@@ -479,6 +504,7 @@ impl App {
                         text: format!("   {marker} {}", item.step),
                         kind: LineKind::Plan,
                         tool_state: None,
+                        process: false,
                     });
                 }
                 if let Some(exp) = &explanation {
@@ -500,6 +526,7 @@ impl App {
                                 text,
                                 kind: LineKind::Plan,
                                 tool_state: None,
+                                process: false,
                             });
                         }
                     }
@@ -523,6 +550,7 @@ impl App {
                     text: format!("!! approval: {}", request.title),
                     kind: LineKind::Approval,
                     tool_state: None,
+                    process: false,
                 });
                 self.transcript.push(OutputLine {
                     spans: None,
@@ -531,6 +559,7 @@ impl App {
                     text: format!("     {}", request.message),
                     kind: LineKind::Approval,
                     tool_state: None,
+                    process: false,
                 });
                 self.begin_activity();
                 self.status = AgentStatus::Running {
@@ -549,10 +578,7 @@ impl App {
                         // watcher wire / registry fact lands (finalize is the
                         // single terminal site; events 只落账不判态).
                         let flushed = self.flush_child_stream(p);
-                        self.sub_agent_transcripts
-                            .entry(p.to_string())
-                            .or_default()
-                            .extend(flushed);
+                        self.commit_child_stream_rows(p, flushed);
                     }
                     _ => {
                         // Root agent: just flush and settle. The actual
@@ -596,6 +622,7 @@ impl App {
                                 text: "⏹ cancelled".to_string(),
                                 kind: LineKind::Cancelled,
                                 tool_state: None,
+                                process: false,
                             });
                             // Mark the pending summary as cancelled so the
                             // turn-final status line reads "- cancelled"

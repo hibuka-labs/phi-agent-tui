@@ -170,3 +170,68 @@ fn popup_style_defaults_to_frameless_and_is_settable() {
     assert!(app.popup_style().frame);
     assert_eq!(app.popup_style().width, WidthSpec::Fixed(64));
 }
+
+/// protects: consecutive thoughts coalesce (design 2026-11-28) — segments split by an
+/// invisible boundary (an agent flip, a Progress event) settle into ONE
+/// fold: the reader sees one uninterrupted train of thought, never two
+/// summary rows for one chain. fails_when: the chain leaks two folds.
+#[test]
+fn consecutive_thought_segments_coalesce_into_one_fold() {
+    use crate::display::ToolDisplay;
+    use phi_tui::lines::LineDetail;
+    let mut app = App::new();
+    app.set_tool_display(ToolDisplay {
+        // Both switches hide: the call AND its result are invisible between
+        // the two thoughts — the reader sees one chain (2026-11-28: the
+        // continuity test follows the visible display).
+        hide_calls: &["list_files"],
+        hide_results: &["list_files"],
+    });
+    // Segment 1 flushes at the status-bar-tier call — which leaves NO row.
+    // That is the invisible boundary the display model itself creates.
+    app.handle_event(TuiEvent::Runtime(thought("first half of the reasoning")));
+    app.handle_event(TuiEvent::Runtime(tool_started("list_files")));
+    app.handle_event(TuiEvent::Runtime(tool_finished("list_files", false)));
+    app.handle_event(TuiEvent::Runtime(thought("second half of the reasoning")));
+    app.handle_event(TuiEvent::Runtime(run_finished(None)));
+    let thought_rows: Vec<_> = app
+        .transcript
+        .output
+        .iter()
+        .filter(|l| l.kind == LineKind::Thought)
+        .collect();
+    assert_eq!(thought_rows.len(), 1, "one fold row for the whole chain");
+    match &thought_rows[0].detail {
+        Some(LineDetail::Folded { raw, .. }) => {
+            assert!(raw.contains("first half"), "{raw}");
+            assert!(raw.contains("second half"), "{raw}");
+        }
+        other => panic!("folded detail expected, got {other:?}"),
+    }
+}
+
+/// protects: a visible row between thoughts breaks the run (design: 中间有
+/// 可见行就拆) — tool output in between means two separate folds.
+/// fails_when: thoughts merge across a tool row.
+#[test]
+fn a_tool_row_between_thoughts_stops_the_coalescing() {
+    use phi_tui::lines::LineDetail;
+    let mut app = App::new();
+    app.handle_event(TuiEvent::Runtime(thought("before the call")));
+    app.handle_event(TuiEvent::Runtime(tool_started("execute_command")));
+    app.handle_event(TuiEvent::Runtime(thought("after the call")));
+    app.handle_event(TuiEvent::Runtime(run_finished(None)));
+    let thought_rows: Vec<_> = app
+        .transcript
+        .output
+        .iter()
+        .filter(|l| l.kind == LineKind::Thought)
+        .collect();
+    assert_eq!(thought_rows.len(), 2, "the tool row splits the chain");
+    assert!(
+        thought_rows
+            .iter()
+            .all(|l| matches!(l.detail, Some(LineDetail::Folded { .. }))),
+        "both settle as folds"
+    );
+}
