@@ -159,7 +159,6 @@ fn a_running_background_row_is_live_not_verdict() {
             status: BackgroundTaskStatus::Running,
             started_at: Instant::now(),
             finished_at: None,
-            reported: false,
             output_tail: String::new(),
             consumed: false,
         },

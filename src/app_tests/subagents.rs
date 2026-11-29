@@ -98,7 +98,6 @@ fn root_finish_sweeps_the_corpses_left_behind() {
             status: BackgroundTaskStatus::Running,
             started_at: std::time::Instant::now(),
             finished_at: None,
-            reported: false,
             output_tail: String::new(),
             consumed: false,
         },

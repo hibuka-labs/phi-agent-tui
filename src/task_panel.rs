@@ -21,13 +21,16 @@ use crate::task_focus::FocusTarget;
 use crate::task_layout::{LeadPieces, StatusFit, fit_lead, ledger_line};
 use crate::theme::ShellToken;
 
-use super::bg_wake::{MAX_TAIL_PER_TASK, may_reap};
+// The wake's per-task tail capture cap — the delivery policy (and its
+// report debt, `owes_report`) lives in `phi_agent::bg_wake`.
+use phi_agent::bg_wake::MAX_TAIL_PER_TASK;
 
 /// Window in which a terminal background snapshot may still be inserted for
 /// rows this panel never tracked (the "finished between two polls" race): a
 /// first sighting past this age is history, not news — inserting it would
-/// only re-add what a sweep just dropped (and re-report a wake that already
-/// fired). Entries already tracked keep receiving status updates regardless.
+/// only resurrect what a sweep just dropped. Entries already tracked keep
+/// receiving status updates regardless. (The wake's report debt lives in the
+/// router and is immune to this map's lifecycle — issue #29.)
 const TERMINAL_INSERT_WINDOW: Duration = Duration::from_secs(3);
 
 /// Live state for the thinking panel of the focused agent: pre-wrapped tail
@@ -334,6 +337,10 @@ impl App {
         // Pure read first — `gc` runs *after* the upsert loop below, so a
         // terminal state is always observed before it can be swept away.
         let snapshots = registry.snapshot_all();
+        // The wake router (delivery debt + captured tails) follows the same
+        // observations — freshness for the wake decision is its own concern
+        // (issue #29), but `owes_report` must be current for the reaps below.
+        self.bg_wake.observe(&snapshots);
         let mut changed = false;
 
         // Upsert from snapshots
@@ -366,7 +373,6 @@ impl App {
                 status: BackgroundTaskStatus::Running,
                 started_at: snap.started_at,
                 finished_at: None,
-                reported: false,
                 output_tail: String::new(),
                 consumed: false,
             });
@@ -415,13 +421,16 @@ impl App {
         registry.gc(gc_ttl);
 
         // Remove entries that were GC'd from the registry — but never one
-        // that still owes the agent a wake report (see `may_reap`). The
-        // registry's consume-GC can drop an entry whose outcome has not been
-        // reported yet; the map keeps it until the wake delivers.
+        // whose outcome still owes the agent a wake report (`owes_report`,
+        // issue #29). The registry's consume-GC can drop an entry whose
+        // outcome has not been reported yet; the row stays until the wake
+        // delivers (and the router's tracked state holds the debt itself,
+        // even if this map lets go — issue #35).
+        let wake = &self.bg_wake;
         let stale_ids: Vec<String> = self
             .background_tasks
             .iter()
-            .filter(|(id, t)| !live_ids.contains(*id) && may_reap(t))
+            .filter(|(id, _)| !live_ids.contains(*id) && !wake.owes_report(id))
             .map(|(id, _)| id.clone())
             .collect();
         for id in stale_ids {
@@ -510,7 +519,7 @@ impl App {
     /// display set no longer owes — swept rows leave the store and their
     /// per-child buffers with them. Spared: running rows, the pinned row
     /// (inspection freeze 检视冻结), unacked failures (the red remnant), and background
-    /// entries still owing a wake report (`may_reap`, issue #29). Untouched
+    /// entries still owing a wake report (`owes_report`, issue #29). Untouched
     /// invisible rows go too — they are store debris, not display.
     pub fn sweep_task_rows(&mut self) -> bool {
         let selected = self.task_panel.selected_id().map(str::to_string);
@@ -535,13 +544,14 @@ impl App {
             removed = true;
         }
 
+        let wake = &self.bg_wake;
         let bgs: Vec<String> = self
             .background_tasks
             .iter()
             .filter(|(id, task)| {
                 task.status != BackgroundTaskStatus::Running
                     && selected.as_deref() != Some(id.as_str())
-                    && may_reap(task)
+                    && !wake.owes_report(id)
             })
             .map(|(id, _)| id.clone())
             .collect();

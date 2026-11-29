@@ -232,14 +232,13 @@ pub(super) async fn pump(
     }
 
     // Background-task auto-wake (the bg sibling of the fan-in batch):
-    // every background shell task has ended, nothing else is in flight,
-    // and at least one done/timed-out/errored outcome is unreported —
-    // start a synthetic run telling the agent to fetch each output via
-    // `task_output` and report it. The delivery gates (hold while the
-    // agent is mid-turn / children run / other tasks run, the 15s
-    // aggregation quiet window, Cancelled suppressed, report-once)
-    // live in `bg_wake::take_bg_wake`; this loop only executes the
-    // side effects.
+    // done/timed-out/errored outcomes past the 15s aggregation quiet
+    // window, nothing in flight — start a synthetic run telling the agent
+    // to fetch each output via `task_output` and report it. The whole
+    // delivery policy (hold gates, quiet window, Cancelled suppressed,
+    // report-once, listing composition) lives in `phi_agent::bg_wake`;
+    // `bg_wake::take_bg_wake` only maps App state to its gates, and this
+    // loop only executes the side effects.
     if let Some((notice, input)) = app.take_bg_wake(Instant::now()) {
         tracing::info!("tui: bg_wake -> injecting background task report");
         // Plumbing notice (the report rides the synthetic turn): process row.

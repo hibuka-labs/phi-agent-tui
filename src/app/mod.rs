@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyModifiers};
-use phi_agent::{ApprovalDecision, ApprovalRequest, RegistrySnapshot, RuntimeEvent};
+use phi_agent::{ApprovalDecision, ApprovalRequest, BgWakeRouter, RegistrySnapshot, RuntimeEvent};
 use phi_kernel_tools::background_shell::{BackgroundTaskRegistry, BackgroundTaskStatus};
 use ratatui::style::{Modifier, Style};
 
@@ -117,20 +117,15 @@ pub struct BackgroundTaskEntry {
     pub status: BackgroundTaskStatus,
     pub started_at: Instant,
     pub finished_at: Option<Instant>,
-    /// Whether this task's completion has already been included in a
-    /// background-wake injection (`take_bg_wake`). One task is reported to
-    /// the agent at most once — a later wake (new tasks spawned after the
-    /// report turn) lists only the not-yet-reported ones.
-    pub reported: bool,
     /// Last ≤2KB of stdout+stderr: live while the task runs (refreshed each
     /// reconcile tick — the row's inspection view tails it), then captured
-    /// final at the terminal state. The wake is self-sufficient with it: even
-    /// if the registry entry is later GC'd (consume-based), the agent can
-    /// still report from this tail.
+    /// final at the terminal state. The wake keeps its own copy of the tail
+    /// in the router's tracked state, past registry GC (`phi_agent::bg_wake`,
+    /// issue #35); the report-once debt lives there too, not on this entry.
     pub output_tail: String,
     /// Whether `task_output` already returned this task's terminal output.
     /// Consumed tasks' registry entries are GC-eligible immediately; the wake
-    /// still reports them (from `output_tail`), it just won't ask for a fetch.
+    /// still reports them (from its tail copy), it just won't ask for a fetch.
     pub consumed: bool,
 }
 
@@ -622,8 +617,13 @@ pub struct App {
     pub(crate) thinking_since: HashMap<String, Instant>,
     /// Background task registry (injected from agent::build).
     pub(crate) background_registry: Option<Arc<BackgroundTaskRegistry>>,
-    /// Background shell tasks displayed in the task panel.
+    /// Background shell tasks displayed in the task panel — display only.
     pub(crate) background_tasks: BTreeMap<String, BackgroundTaskEntry>,
+    /// Background-task wake router: the delivery policy (hold gates / quiet
+    /// window / report-once / composition) and its report debt — framework
+    /// code (`phi_agent::bg_wake`), the bg sibling of the child fan-in
+    /// router. The panel map above asks it before reaping (`owes_report`).
+    pub(crate) bg_wake: BgWakeRouter,
     /// Rotating tips pool: built-in defaults, replaced when a cloud fetch
     /// delivers a new content version. Empty when `ui.tips.enabled` is false.
     pub(crate) tips: Vec<TipItem>,
@@ -749,6 +749,7 @@ impl App {
             thinking_since: HashMap::new(),
             background_registry: None,
             background_tasks: BTreeMap::new(),
+            bg_wake: BgWakeRouter::new(),
             tips: Vec::new(),
             tip_index: 0,
             tokens_in: 0,

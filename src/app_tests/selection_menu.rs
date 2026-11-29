@@ -595,7 +595,6 @@ fn ctrl_c_clear_precedes_background_task_cancel() {
             status: BackgroundTaskStatus::Running,
             started_at: Instant::now(),
             finished_at: None,
-            reported: false,
             output_tail: String::new(),
             consumed: false,
         },

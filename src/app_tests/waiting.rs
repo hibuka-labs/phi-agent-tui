@@ -135,7 +135,6 @@ fn running_bg_task_with_timeout(app: &mut App, id: &str, command: &str, timeout_
             status: BackgroundTaskStatus::Running,
             started_at: std::time::Instant::now(),
             finished_at: None,
-            reported: false,
             output_tail: String::new(),
             consumed: false,
         },

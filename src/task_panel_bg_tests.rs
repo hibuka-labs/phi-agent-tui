@@ -66,7 +66,7 @@ fn background_tasks_are_reaped_by_the_sweep_not_the_clock() {
     );
 
     // Once the wake has taken it, the sweep reaps it.
-    app.background_tasks.get_mut(&task_id).unwrap().reported = true;
+    crate::bg_wake::settle_wake(&mut app);
     assert!(app.turn_end_sweep(), "the sweep reaps the reported task");
     assert_eq!(app.background_tasks.len(), 0, "task should be reaped");
 }
@@ -119,7 +119,7 @@ fn background_task_opens_the_task_panel_as_a_row() {
 
     // The sweep takes the entry once the wake has taken the outcome
     // (`may_reap`, issue #29).
-    app.background_tasks.get_mut(&task_id).unwrap().reported = true;
+    crate::bg_wake::settle_wake(&mut app);
     assert!(app.turn_end_sweep(), "the sweep still cleans up");
     assert_eq!(app.background_tasks.len(), 0, "reap still works");
 }
@@ -140,7 +140,6 @@ fn task_rows_put_sub_agents_before_background_tasks() {
             status: BackgroundTaskStatus::Running,
             started_at: Instant::now(),
             finished_at: None,
-            reported: false,
             output_tail: String::new(),
             consumed: false,
         },
@@ -235,7 +234,7 @@ fn reaped_task_is_not_readded_by_later_reconciles() {
 
     // The wake takes the outcome before the sweep — only reported entries
     // are reapable (`may_reap`, issue #29).
-    app.background_tasks.get_mut(&task_id).unwrap().reported = true;
+    crate::bg_wake::settle_wake(&mut app);
 
     // Past the 3s insert window: the sweep drops the task …
     std::thread::sleep(Duration::from_millis(3100));
@@ -318,7 +317,7 @@ fn unreported_outcome_survives_the_sweep_until_the_wake_reports_it() {
     // The debt is paid by the report, not by the clock: the wake still lists
     // it (the decision clock moved past the aggregation quiet window).
     let (_, input) = app
-        .take_bg_wake(Instant::now() + crate::bg_wake::BG_WAKE_QUIET)
+        .take_bg_wake(Instant::now() + phi_agent::bg_wake::BG_WAKE_QUIET)
         .expect("wake must still report it");
     assert!(
         input.contains(&task_id),
