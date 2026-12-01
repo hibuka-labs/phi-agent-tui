@@ -28,6 +28,7 @@ pub mod app;
 pub mod approval;
 pub mod bg_wake;
 pub mod child_results;
+pub mod clipboard;
 pub mod clipboard_image;
 pub mod copy;
 pub mod display;
@@ -55,6 +56,7 @@ pub mod tips;
 
 pub use app::PendingImage;
 pub use approval::{ApprovalItem, ApprovalModeSwitch, RuntimeApprovalMode};
+pub use clipboard::{ClipboardPath, CopyOutcome, Osc52Mode};
 pub use display::ToolDisplay;
 pub use exit_dump::{ExitDumpMode, SessionFacts};
 pub use interact_slot::{CancelSource, InteractSlot};

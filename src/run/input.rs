@@ -26,6 +26,9 @@ pub(super) async fn drain_input(
     session_dir: &Path,
     base_dir: &Path,
     clipboard: &mut Option<arboard::Clipboard>,
+    // How a copy reaches the clipboard when there is no local one — the
+    // terminal's own clipboard via OSC 52, or not at all.
+    osc52: crate::clipboard::Osc52Mode,
     dirty: &mut bool,
     last_size: &mut (u16, u16),
     saw_scroll: &mut bool,
@@ -249,11 +252,11 @@ pub(super) async fn drain_input(
                         Action::Approve(decision) => app.approve_front(decision),
                         Action::CopyLastReply => {
                             let text = app.last_reply_text();
-                            copy_text(app, clipboard, text);
+                            copy_text(app, clipboard, text, osc52);
                         }
                         Action::CopySelection => {
                             let text = app.selection_text();
-                            copy_text(app, clipboard, text);
+                            copy_text(app, clipboard, text, osc52);
                             app.clear_selection();
                             tracing::info!("selection cleared after copy");
                         }
@@ -459,7 +462,7 @@ pub(super) async fn drain_input(
                     && let Action::CopySelection = action
                 {
                     let text = app.selection_text();
-                    copy_text(app, clipboard, text);
+                    copy_text(app, clipboard, text, osc52);
                     app.clear_selection();
                 }
             }

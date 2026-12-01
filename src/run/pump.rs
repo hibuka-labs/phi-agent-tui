@@ -32,6 +32,8 @@ pub(super) async fn pump(
     session_dir: &Path,
     base_dir: &Path,
     clipboard: &mut Option<arboard::Clipboard>,
+    // How a copy reaches the clipboard when there is no local one.
+    osc52: crate::clipboard::Osc52Mode,
     dirty: &mut bool,
     last_draw: &mut Instant,
     last_geom_check: &mut Instant,
@@ -467,6 +469,7 @@ pub(super) async fn pump(
         session_dir,
         base_dir,
         clipboard,
+        osc52,
         dirty,
         last_size,
         saw_scroll,

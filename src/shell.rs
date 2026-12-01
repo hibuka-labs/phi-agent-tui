@@ -556,6 +556,11 @@ pub struct ShellSpec {
     /// input history behind the user's back. `false` (default) passes every
     /// key unchanged.
     pub scroll_arrow_guard: bool,
+    /// How a copy reaches the clipboard when there is no local one
+    /// (headless box, SSH session): `auto` falls back to the terminal's own
+    /// clipboard via OSC 52, `on` always uses it, `off` never does. The
+    /// default is `auto` — the local clipboard first, the terminal second.
+    pub osc52: crate::clipboard::Osc52Mode,
     /// Workspace root (status bar, hit protocol, brand banner).
     pub workspace: PathBuf,
     /// Product name — status bar, LSP client info, path hints (identity

@@ -171,17 +171,40 @@ fn resume_row(session_io: &Option<crate::shell::SessionIo>) -> Option<(String, S
         .map(|io| ("resume".to_string(), io.resume_help.clone()))
 }
 
-/// Copy `text` to the clipboard (if available), surfacing a status-bar notice.
-fn copy_text(app: &mut App, clipboard: &mut Option<arboard::Clipboard>, text: String) {
+/// Copy `text` to the clipboard, surfacing a status-bar notice.
+///
+/// The local clipboard is tried first; when there is none (headless box,
+/// SSH session) the terminal's own clipboard takes it via OSC 52, if the
+/// product allows that path. The notice always names the path taken — a
+/// user who copies over SSH needs to know the text went to the terminal's
+/// clipboard rather than their desktop's.
+fn copy_text(
+    app: &mut App,
+    clipboard: &mut Option<arboard::Clipboard>,
+    text: String,
+    mode: crate::clipboard::Osc52Mode,
+) {
     if text.is_empty() {
         app.set_notice("nothing to copy");
-    } else {
-        match clipboard.as_mut() {
-            Some(cb) => match cb.set_text(text.clone()) {
-                Ok(_) => app.set_notice(format!("📋 copied {} chars", text.chars().count())),
-                Err(e) => app.set_notice(format!("copy failed: {e}")),
-            },
-            None => app.set_notice("clipboard unavailable"),
+        return;
+    }
+
+    let outcome = crate::clipboard::copy_with_fallback(clipboard.as_mut(), &text, mode);
+    match outcome {
+        crate::clipboard::CopyOutcome::Copied(crate::clipboard::ClipboardPath::Local) => {
+            app.set_notice(format!("📋 copied {} chars", text.chars().count()));
+        }
+        crate::clipboard::CopyOutcome::Copied(crate::clipboard::ClipboardPath::Osc52) => {
+            app.set_notice(format!(
+                "📋 copied {} chars (terminal clipboard)",
+                text.chars().count()
+            ));
+        }
+        crate::clipboard::CopyOutcome::Unavailable => {
+            app.set_notice("clipboard unavailable");
+        }
+        crate::clipboard::CopyOutcome::Failed(e) => {
+            app.set_notice(format!("copy failed: {e}"));
         }
     }
 }
@@ -224,6 +247,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         is_consent,
         vision,
         scroll_arrow_guard,
+        osc52,
         exit_dump: exit_dump_mode,
     } = spec;
     let ShellHandles {
@@ -688,6 +712,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                 &session_dir,
                 &base_dir,
                 &mut clipboard,
+                osc52,
                 &mut dirty,
                 &mut last_draw,
                 &mut last_geom_check,
