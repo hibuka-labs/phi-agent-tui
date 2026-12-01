@@ -247,14 +247,22 @@ impl App {
                 let same_block = if is_child {
                     let id = agent_id.as_deref().unwrap_or_default().to_string();
                     let output = self.sub_agent_transcripts.entry(id).or_default();
-                    settle_tool_call(output, settled, details.as_ref(), &tool_name)
+                    settle_tool_call(output, settled, details.as_ref(), &tool_name).0
                 } else {
-                    settle_tool_call(
+                    let (same_block, settled_idx) = settle_tool_call(
                         &mut self.transcript.output,
                         settled,
                         details.as_ref(),
                         &tool_name,
-                    )
+                    );
+                    // Settling edits a row pushed at call start — an in-place
+                    // mutation the render cache must see (rev + row mark).
+                    if let Some(i) = settled_idx {
+                        self.transcript.mark_row_mutated(i);
+                    } else {
+                        self.transcript.mark_mutated();
+                    }
+                    same_block
                 };
 
                 // `update_plan` renders as a plan block (see `PlanUpdated`), so its
@@ -422,8 +430,10 @@ impl App {
                         .filter_map(|v| v.as_u64().map(|n| n as u32))
                         .collect();
                     // Find the most recent Diff in the transcript for this tool call
-                    for line in self.transcript.output.iter_mut().rev() {
+                    let mut fixed_row: Option<usize> = None;
+                    for (row_i, line) in self.transcript.output.iter_mut().enumerate().rev() {
                         if let Some(LineDetail::Diff { hunks, .. }) = &mut line.detail {
+                            fixed_row = Some(row_i);
                             for hunk in hunks.iter_mut() {
                                 if let Some(&base) = offsets.get(hunk.edit_index)
                                     && base > 0
@@ -454,6 +464,10 @@ impl App {
                             }
                             break; // only the most recent Diff
                         }
+                    }
+                    // The renumbering re-renders that row (its text changed).
+                    if let Some(i) = fixed_row {
+                        self.transcript.mark_row_mutated(i);
                     }
                 }
                 self.live_progress = None;

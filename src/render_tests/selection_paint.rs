@@ -237,3 +237,85 @@ fn wrapped_copy_rejoins_rendered_seams() {
     );
     assert_eq!(app.selection_text(), "alpha beta gamma delta epsilon zeta");
 }
+
+/// protects: selection styling is a paint-time concern, never baked into a
+/// build cache — changing ONLY the selection re-paints the highlight while
+/// the transcript revision is unchanged. fails_when: a cached build freezes
+/// the old highlight (selection edits would then need a transcript mutation
+/// to show, or a rebuild per mouse event to stay live). no_claim: which
+/// cells a drag selects (covered above).
+#[test]
+fn selection_restyles_without_transcript_mutation() {
+    let backend = TestBackend::new(80, 24);
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new();
+    push_line(&mut app, "0123456789");
+    push_line(&mut app, "abcdefghij");
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+    let buf = terminal.backend().buffer().clone();
+    let row0 = row_cells_for(&buf, 80, "0123456789").expect("row0 rendered");
+    let row1 = row_cells_for(&buf, 80, "abcdefghij").expect("row1 rendered");
+    let rev = app.transcript.rev();
+    let sel_bg = app.theme().selection_bg;
+
+    // Select the head of row 0.
+    app.handle_mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        row0.x0 as u16,
+        row0.y as u16,
+        80,
+        24,
+    );
+    app.handle_mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        (row0.x0 + 3) as u16,
+        row0.y as u16,
+        80,
+        24,
+    );
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    assert_eq!(
+        app.transcript.rev(),
+        rev,
+        "selection must not mutate the transcript"
+    );
+    let buf = terminal.backend().buffer().clone();
+    let row0b = row_cells_for(&buf, 80, "0123456789").unwrap();
+    assert_eq!(
+        row0b.cells[row0.x0].bg,
+        Some(sel_bg),
+        "first selection paints on row 0"
+    );
+
+    // Move the selection to row 1 — same transcript rev, different highlight.
+    app.handle_mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        row1.x0 as u16,
+        row1.y as u16,
+        80,
+        24,
+    );
+    app.handle_mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        (row1.x0 + 3) as u16,
+        row1.y as u16,
+        80,
+        24,
+    );
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    assert_eq!(app.transcript.rev(), rev);
+    let buf = terminal.backend().buffer().clone();
+    let row0c = row_cells_for(&buf, 80, "0123456789").unwrap();
+    let row1c = row_cells_for(&buf, 80, "abcdefghij").unwrap();
+    assert_ne!(
+        row0c.cells[row0.x0].bg,
+        Some(sel_bg),
+        "the old highlight is gone without any rebuild trigger"
+    );
+    assert_eq!(
+        row1c.cells[row1.x0].bg,
+        Some(sel_bg),
+        "the new highlight paints without any rebuild trigger"
+    );
+}

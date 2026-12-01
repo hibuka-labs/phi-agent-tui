@@ -7,6 +7,15 @@ mod output;
 mod popups;
 mod snapshot;
 
+mod committed_cache;
+mod layout;
+mod output_line_rows;
+pub(crate) use committed_cache::{RenderState, ViewKey};
+#[allow(unused_imports)]
+pub(super) use layout::*;
+#[allow(unused_imports)]
+pub(super) use output_line_rows::*;
+
 pub use frame::draw;
 pub use snapshot::{
     buffer_to_text, snapshot_process_line_colors, snapshot_row_colors, snapshot_text,

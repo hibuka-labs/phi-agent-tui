@@ -2,6 +2,7 @@
 
 mod batch3_visuals;
 mod block_preview;
+mod build_accounting;
 mod choice_popup;
 mod cjk_width;
 mod common;
@@ -19,4 +20,5 @@ mod status_bar;
 mod thinking_hold;
 mod thinking_panel;
 mod user_fold;
+mod windowed_materialize;
 mod wrap_task_panel;

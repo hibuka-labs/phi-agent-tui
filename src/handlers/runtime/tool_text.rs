@@ -587,7 +587,7 @@ pub(super) fn settle_tool_call(
     settled: ToolState,
     details: Option<&serde_json::Value>,
     tool_name: &str,
-) -> bool {
+) -> (bool, Option<usize>) {
     let inv_idx = output
         .iter()
         .position(|l| {
@@ -601,7 +601,7 @@ pub(super) fn settle_tool_call(
                 .position(|l| l.kind == LineKind::Tool && l.tool_state == Some(ToolState::Running))
         });
     let Some(idx) = inv_idx else {
-        return false;
+        return (false, None);
     };
     // May the result drop its tool name? Only when the name carries no
     // information: the call's block (the contiguous tool-row run around it)
@@ -642,16 +642,16 @@ pub(super) fn settle_tool_call(
     // `write_mode` + `old_content`; the new content is what we staged on the
     // line at `ActionStarted`.
     let Some(det) = details else {
-        return same_block;
+        return (same_block, Some(idx));
     };
     if det.get("write_mode").and_then(|v| v.as_str()) != Some("overwrite") {
-        return same_block;
+        return (same_block, Some(idx));
     }
     let Some(LineDetail::Folded {
         raw: new_content, ..
     }) = inv.detail.clone()
     else {
-        return same_block;
+        return (same_block, Some(idx));
     };
     let old = det
         .get("old_content")
@@ -666,7 +666,7 @@ pub(super) fn settle_tool_call(
     if !hunks.is_empty() {
         inv.detail = Some(LineDetail::Diff { path, hunks });
     }
-    same_block
+    (same_block, Some(idx))
 }
 
 /// The human label a conclusion row wears (design §4): the tool's result

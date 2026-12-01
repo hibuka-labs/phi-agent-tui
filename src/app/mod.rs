@@ -541,10 +541,14 @@ pub struct App {
     /// events can be hit-tested against the transcript.
     pub(crate) output_area: Option<(u16, u16, u16, u16)>,
     /// Visual-row map for the current frame (visual row -> output index +
-    /// plain-text twin), rebuilt by `render_output` each frame. Feeds mouse
-    /// hit-testing (`line_index_at`), copy (`selection_text`) and the
-    /// block-aware scroll anchor (`phi_tui::visual`).
+    /// plain-text twin), kept by `render_output` across frames (committed
+    /// head stands; the per-frame tail re-appends). Feeds mouse hit-testing
+    /// (`line_index_at`), copy (`selection_text`) and the block-aware scroll
+    /// anchor (`phi_tui::visual`).
     pub(crate) visual_map: VisualMap,
+    /// Cross-frame committed-render buffers and build accounting (the frame
+    /// seam rebuilds the committed history only when its key moves).
+    pub(crate) render_state: crate::render::RenderState,
     /// Live streaming tail state (pending text/thought + incremental wrap cache).
     /// Root-agent deltas only — see `child_streams` for why children are separate.
     pub(crate) stream: StreamState<ShellToken>,
@@ -733,6 +737,7 @@ impl App {
             audit_view: false,
             output_area: None,
             visual_map: VisualMap::new(),
+            render_state: crate::render::RenderState::new(),
             stream: StreamState::new(DEFAULT_WRAP_WIDTH),
             child_streams: BTreeMap::new(),
             live_progress: None,
