@@ -74,6 +74,17 @@ pub(super) async fn pump(
         }
     }
     let turn_fell = running_before && !app.running;
+    if turn_fell {
+        // Terminal-grid self-heal at every turn settle (2026-11-30): the
+        // diff renderer cannot see glyphs the terminal holds but the buffer
+        // does not — transient emoji-cluster splits leave keycap-box residue
+        // on cells both sides believe are blank. Same repair as Ctrl+L and
+        // the Resize path: `clear` invalidates ratatui's cache so the next
+        // draw repaints every cell. Once per turn boundary, never mid-turn.
+        tracing::info!("turn settled: forced full repaint (heal terminal residue)");
+        terminal.clear()?;
+        *dirty = true;
+    }
 
     // Turn-end flush (Claude Code: queued messages go out
     // automatically, in typed order — never a queue that silently
