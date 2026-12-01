@@ -30,6 +30,7 @@ pub mod bg_wake;
 pub mod child_results;
 pub mod clipboard;
 pub mod clipboard_image;
+mod contained_panic;
 pub mod copy;
 pub mod display;
 pub mod exit_dump;

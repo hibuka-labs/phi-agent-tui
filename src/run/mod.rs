@@ -144,7 +144,9 @@ fn spawn_traced(
     fut: super::shell::TaskFuture,
     tx: mpsc::UnboundedSender<TuiEvent>,
 ) {
-    let handle = tokio::spawn(fut);
+    // Contained: a panic here kills only this task, so the process-wide hook
+    // must leave the terminal armed (see `contained_panic`).
+    let handle = tokio::spawn(crate::contained_panic::Contained::new(fut));
     tokio::spawn(async move {
         if handle.await.is_err() {
             let _ = tx.send(TuiEvent::Degrade(name));
@@ -282,10 +284,22 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
     // tool panic on a tokio worker corrupted the composer for the rest of the
     // session). Installed once per process — /resume re-enters this function
     // and must not stack hooks.
+    //
+    // A CONTAINED panic (a draw frame the pump catches, a product hook
+    // `hook_guard` wraps, a supervised task) leaves the loop running:
+    // restoring there would yank the drawing screen out from under it every
+    // frame (session 20261202_e83f6cd8 — 758 caught draw panics, each one a
+    // full terminal teardown, the 1 Hz term guard fighting every restore).
+    // Those go to the log with their payload and leave the terminal armed.
     static PANIC_HOOK: std::sync::Once = std::sync::Once::new();
     PANIC_HOOK.call_once(|| {
         let default_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
+            let contained = crate::contained_panic::is_contained();
+            if !crate::contained_panic::should_restore(contained) {
+                crate::contained_panic::report_contained(info);
+                return;
+            }
             restore_after_panic(&mut io::stderr());
             default_hook(info);
         }));

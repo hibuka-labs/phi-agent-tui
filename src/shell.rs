@@ -134,7 +134,11 @@ pub(crate) fn hook_guard<T>(
     f: impl FnOnce() -> T,
     fallback: T,
 ) -> (T, Option<&'static str>) {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // Contained: the loop survives this panic — no terminal restore.
+        let _contained = crate::contained_panic::ContainedGuard::enter();
+        f()
+    })) {
         Ok(value) => (value, None),
         Err(_) => {
             tracing::error!(hook = name, "product hook panicked; degraded to fallback");
@@ -152,14 +156,18 @@ pub(crate) async fn hook_guard_async<T: Send + 'static>(
     make: impl FnOnce() -> TaskFuture<T> + Send + 'static,
     fallback: T,
 ) -> (T, Option<&'static str>) {
-    let fut = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)) {
+    let fut = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _contained = crate::contained_panic::ContainedGuard::enter();
+        make()
+    })) {
         Ok(fut) => fut,
         Err(_) => {
             tracing::error!(hook = name, "product hook panicked on call; degraded");
             return (fallback, Some(name));
         }
     };
-    match tokio::spawn(fut).await {
+    // Contained per poll: a panic in the future kills only this task.
+    match tokio::spawn(crate::contained_panic::Contained::new(fut)).await {
         Ok(value) => (value, None),
         Err(_) => {
             tracing::error!(hook = name, "product hook future panicked; degraded");

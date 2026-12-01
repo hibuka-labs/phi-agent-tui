@@ -550,6 +550,9 @@ pub(super) async fn pump(
         // frame and trace it, never unwind through the loop. An io
         // error from the terminal itself still propagates (`?`).
         let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // The panic hook must see this panic as contained: the loop
+            // survives, so it may not restore the terminal mid-session.
+            let _contained = crate::contained_panic::ContainedGuard::enter();
             // `.map(|_| ())` so the frame's borrow of `terminal` does
             // not escape the closure.
             terminal.draw(|f| render::draw(f, app)).map(|_| ())
@@ -580,6 +583,7 @@ pub(super) async fn pump(
         // T12: the offscreen snapshot walks the same render path —
         // a panicking product formatter skips this capture, traced.
         let captured = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _contained = crate::contained_panic::ContainedGuard::enter();
             logs.frames
                 .capture(!tick_fired, app, size.width, size.height)
         }));

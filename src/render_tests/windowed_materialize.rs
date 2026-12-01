@@ -3,6 +3,8 @@
 //! and the lines that actually render.
 
 use super::super::*;
+use crate::app::TuiEvent;
+use phi_agent::{RuntimeEvent, SessionId};
 use phi_tui::lines::OutputLine;
 
 fn paint(app: &mut App) {
@@ -219,5 +221,51 @@ fn lru_evicts_far_rows_and_refills_on_scroll() {
         app.visual_map.len(),
         500,
         "the map never shrinks from eviction"
+    );
+}
+
+/// protects: a settle whose re-render changes the line's ROW COUNT survives
+/// the render. A `write_file` overwrite swaps the staged folded block for a
+/// real old→new diff (settle_tool_call), so the same OutputLine grows from a
+/// handful of preview rows into a full diff block — an in-place edit the row
+/// cache must re-slice, not assert on. fails_when: the first overwrite
+/// settle after a warm build panics the draw — the exact live failure
+/// (session 20261202_e83f6cd8: 758 caught draw panics, terminal destroyed).
+#[test]
+fn settle_row_count_change_survives_render() {
+    let mut app = App::new();
+    app.push_system("start");
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "write_file".to_string(),
+        args_json: serde_json::json!({"path": "a.pub", "content": "line1\nline2"}).to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    paint(&mut app); // warm build: the folded block is cached at its old count
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
+        session_id: SessionId::new(1),
+        tool_name: "write_file".to_string(),
+        summary: "Updated file: a.pub (2 lines)".to_string(),
+        denied: false,
+        details: Some(serde_json::json!({
+            "write_mode": "overwrite",
+            "old_content": "old1\nold2",
+            "path": "a.pub",
+        })),
+        agent_id: None,
+        trace_id: None,
+    }));
+    paint(&mut app); // the diff block re-render changes the row count
+    let texts: Vec<String> = app.visual_map.texts().to_vec();
+    assert!(
+        texts.iter().any(|t| t.contains("a.pub")),
+        "the settled block is visible: {texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains('│') || t.contains("+") || t.contains("-")),
+        "the swap landed a real diff block: {texts:?}"
     );
 }
