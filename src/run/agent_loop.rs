@@ -89,6 +89,13 @@ pub(super) async fn agent_loop(
         match cmd {
             Cmd::Quit => {
                 // Finalize telemetry and persist session metrics.
+                // Last-chance telemetry custom: events that landed after the
+                // final turn's save (a background wake, a still-finishing
+                // child) must not miss the file. Same seam the per-turn save
+                // uses; the observer drains the message before Shutdown.
+                if let Some(bridge) = &skills {
+                    telemetry.set_session_custom((bridge.session_custom)());
+                }
                 telemetry.shutdown().await;
                 let metrics = telemetry.session.read().await;
                 let mut metrics = metrics.clone();
