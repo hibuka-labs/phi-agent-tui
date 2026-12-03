@@ -63,7 +63,7 @@ use phi_tui::markdown::{line_plain_text, render_markdown_with_width};
 
 use phi_tui::popup_list::{GUTTER_W, PopupList, band_width};
 
-use phi_tui::wrap::{Elide, elide, pad_cols, wrap, wrap_line, wrap_line_rows, wrap_rows};
+use phi_tui::wrap::{Elide, elide, pad_cols, wrap, wrap_line_rows, wrap_rows};
 
 /// Max composer rows shown (its box grows with the buffer up to this).
 const MAX_COMPOSER_ROWS: usize = 8;

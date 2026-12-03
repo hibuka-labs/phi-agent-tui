@@ -4,14 +4,16 @@
 //! cells dragged over (a wide CJK character is always whole), a double click
 //! selects the word run under the cursor, a triple click selects the whole
 //! logical line, and a drag held at the output pane's top/bottom edge keeps
-//! scrolling. The right-click menu copies the selection. All the selection
-//! geometry lives in [`phi_tui::selection`]; this module only maps screen
-//! events onto it.
+//! scrolling. A press that lands off content (blank chrome, the pane tail,
+//! the gap below it) arms the drag at that edge instead of cancelling it —
+//! what you see is what you select. The right-click menu copies the
+//! selection. All the selection geometry lives in [`phi_tui::selection`];
+//! this module only maps screen events onto it.
 
 use std::time::{Duration, Instant};
 
 use crossterm::event::{MouseButton, MouseEventKind};
-use phi_tui::selection::{CharPoint, MenuClick, PressKind, snap_start, word_run};
+use phi_tui::selection::{CharPoint, MenuClick, PressKind, snap_start, text_width, word_run};
 
 use crate::app::{Action, App, ContextMenu};
 
@@ -37,6 +39,11 @@ pub(crate) struct DragState {
     pub(crate) edge: Option<DragEdge>,
     pub(crate) last_x: u16,
     pub(crate) reanchor_at: Option<CharPoint>,
+    /// The press's geometric point, kept while the press landed off content
+    /// (blank chrome, the pane tail, below the pane). The first drag point
+    /// materializes the selection HERE — a press that missed must not cancel
+    /// the gesture (session 20261202_02e906af: press blank, drag up, nothing).
+    pub(crate) press_geom: Option<CharPoint>,
     pub(crate) last_step: Option<Instant>,
 }
 
@@ -77,6 +84,7 @@ impl App {
                     edge: self.edge_at(y),
                     last_x: x,
                     reanchor_at: None,
+                    press_geom: pt.or_else(|| self.press_point(x, y)),
                     last_step: None,
                 };
                 match press {
@@ -95,6 +103,7 @@ impl App {
                     self.selection_state.press(pt, Instant::now());
                     self.selection_state.anchor(pt);
                     self.drag.active = true;
+                    self.drag.press_geom = pt;
                 }
                 self.drag.last_x = x;
                 self.drag.edge = self.edge_at(y);
@@ -103,8 +112,17 @@ impl App {
                     // character-precise selection anchored at the press point.
                     self.selection_state.reset_clicks();
                     self.selection_state.anchor(Some(p));
+                    self.drag.press_geom = None;
                 }
-                self.selection_state.extend(self.char_point_at(x, y));
+                if self.selection_state.selection.is_none()
+                    && let Some(p) = self.drag.press_geom
+                {
+                    // The press landed off content (blank chrome, the pane
+                    // tail, the gap below it): the selection opens HERE and
+                    // the drag runs over what it crosses.
+                    self.selection_state.anchor(Some(p));
+                }
+                self.selection_state.extend(self.press_point(x, y));
                 None
             }
             Up(MouseButton::Left) => {
@@ -201,10 +219,52 @@ impl App {
 
     /// Map a screen cell to a character point (visual row + display column,
     /// snapped to the character's first cell), or `None` when outside the
-    /// output pane or over a still-streaming (uncommitted) line.
+    /// output pane, past the map's last row, or on a blank row (chrome with
+    /// no text to anchor on — the press dismisses, the drag arms).
     fn char_point_at(&self, x: u16, y: u16) -> Option<CharPoint> {
         let row = self.line_index_at(x, y)?;
+        let text = self.row_plain_text(row)?;
+        if text.is_empty() {
+            return None;
+        }
         self.char_point_in_row(row, x)
+    }
+
+    /// The press's geometric point for arming an off-content drag: clamped
+    /// into the pane and the map so the anchor lands where the gesture reads
+    /// to start. Above the pane → the head of the first visible row; below it
+    /// (the gap/status rows under the transcript, the natural place to start
+    /// grabbing the last reply) → the end of the last visible row; past the
+    /// map's end inside the pane → the end of the last content row.
+    fn press_point(&self, x: u16, y: u16) -> Option<CharPoint> {
+        let (_, ay, _, ah) = self.output_area?;
+        let total = self.row_total();
+        if total == 0 {
+            return None;
+        }
+        let height = (ah as usize).max(1);
+        let window = self.viewport.window_range(total, height);
+        let end_of = |row: usize| {
+            let text = self.row_plain_text(row).unwrap_or("");
+            CharPoint {
+                row,
+                col: text_width(text),
+            }
+        };
+        if y < ay {
+            return Some(CharPoint {
+                row: window.start.min(total - 1),
+                col: 0,
+            });
+        }
+        if y >= ay + ah {
+            return Some(end_of((window.start + height - 1).min(total - 1)));
+        }
+        let visual_idx = window.start + (y - ay) as usize;
+        if visual_idx >= total {
+            return Some(end_of(total - 1));
+        }
+        self.char_point_in_row(visual_idx, x)
     }
 
     /// The character point at visual `row` and screen column `x` (snapped to
@@ -252,8 +312,10 @@ impl App {
         }
     }
 
-    /// Map a screen cell `(x, y)` to an `output` line index, or `None` when
-    /// outside the output pane or over a still-streaming (uncommitted) line.
+    /// Map a screen cell `(x, y)` to a visual row, or `None` when outside the
+    /// output pane or past the map's last row. Rows that belong to no output
+    /// line (streaming tail, chrome) still map — what you see is what you
+    /// select; [`Self::char_point_at`] decides what a click anchors on.
     fn line_index_at(&self, x: u16, y: u16) -> Option<usize> {
         let (ax, ay, aw, ah) = self.output_area?;
         if x < ax || x >= ax.saturating_add(aw) || y < ay || y >= ay.saturating_add(ah) {
@@ -292,7 +354,6 @@ impl App {
         let total = self.viewport.rendered_total;
         let window = self.viewport.window_range(total, ah as usize);
         let visual_idx = window.start + row;
-        let out_idx = self.visual_map.output_at(visual_idx);
         tracing::debug!(
             x,
             y,
@@ -302,15 +363,12 @@ impl App {
             window_start = window.start,
             window_end = window.end,
             visual_idx,
-            out_idx,
+            out_idx = ?self.visual_map.output_at(visual_idx),
             mapping_len = self.visual_map.len(),
             "line_index_at"
         );
-        if visual_idx < window.end
-            && let Some(mapped) = self.visual_map.output_at(visual_idx)
-            && mapped < committed
-        {
-            return Some(visual_idx); // return visual index, not output index
+        if visual_idx < window.end && self.visual_map.output_at(visual_idx).is_some() {
+            return Some(visual_idx);
         }
         None
     }

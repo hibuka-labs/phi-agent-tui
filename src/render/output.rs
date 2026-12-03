@@ -297,12 +297,14 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
     if let Some((raw, LineKind::Normal)) = &tail_raw {
         // Same wrap contract as the committed markdown path: the live tail is
         // uncommitted prose, and clipping it hides the end of an in-flight
-        // answer until it commits.
+        // answer until it commits. Rows carry their wrap seams so a drag that
+        // copies mid-stream rejoins what the wrap split (what you see).
         let width = app.transcript.wrap_width();
         let md_lines = render_markdown_with_width(raw, Some(width));
         for md_line in md_lines {
-            for wrapped in wrap_line(md_line, width) {
-                app.visual_map.push_unselectable(line_plain_text(&wrapped));
+            for (wrapped, seam) in wrap_line_rows(md_line, width) {
+                app.visual_map
+                    .push_unselectable_seamed(line_plain_text(&wrapped), seam);
                 tail_lines.push(wrapped);
             }
         }
@@ -328,15 +330,19 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
             for (n, row) in state.lines.iter().enumerate() {
                 // Attribution rides the first row only (tool-line convention).
                 // Re-wrap just that row so the prefix cannot overflow the pane.
-                let rows: Vec<String> = if n == 0 && !agent_prefix.is_empty() {
-                    wrap(&format!("{agent_prefix}{row}"), app.transcript.wrap_width())
-                } else {
-                    vec![row.clone()]
-                };
-                for r in rows {
-                    app.visual_map.push_unselectable(r.clone());
-                    tail_lines.push(Line::from(Span::styled(r, base)));
+                if n == 0 && !agent_prefix.is_empty() {
+                    for (wrapped, seam) in wrap_line_rows(
+                        Line::from(Span::styled(format!("{agent_prefix}{row}"), base)),
+                        app.transcript.wrap_width(),
+                    ) {
+                        app.visual_map
+                            .push_unselectable_seamed(line_plain_text(&wrapped), seam);
+                        tail_lines.push(wrapped);
+                    }
+                    continue;
                 }
+                app.visual_map.push_unselectable(row.clone());
+                tail_lines.push(Line::from(Span::styled(row.clone(), base)));
             }
         }
         None
