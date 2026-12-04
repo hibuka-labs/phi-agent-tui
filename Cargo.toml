@@ -17,7 +17,7 @@ phi-agent = { version = "0.26.0", features = ["skill", "multi-agent", "shell"] ,
 # Chat-TUI component layer (lines / transcript / stream / wrap / viewport /
 # selection / picker / completer / markdown / diff) — pure widgets, no agent
 # semantics (phi-tui's own charter).
-phi-tui = { version = "0.5.0" , path = "../phi-tui"}
+phi-tui = { version = "0.6.0" , path = "../phi-tui"}
 # Background shell task registry (the quit path shuts it down) + tail reader.
 phi-kernel-tools = { version = "0.17.1", features = ["shell"] , path = "../phi-kernel-tools"}
 # Per-turn token usage telemetry + session metrics (observability = mechanism).
