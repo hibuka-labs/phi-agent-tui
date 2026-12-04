@@ -4,6 +4,56 @@ All notable changes to phi-agent-tui.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
+### Added
+- **The privilege ladder is pinned, not implied.** `RuntimeApprovalMode` still
+  does NOT derive `Ord` — the enum's variant order is an accident waiting to
+  happen, and a silent reorder would quietly change what "stricter" means.
+  `privilege_rank()` is now the only legal way to compare: `deny=0 < ask=1 <
+  auto=2`. A comment nails the reason, and a grep guard test keeps a
+  hand-written comparison from creeping back in.
+
+- **Copying works over SSH.** The terminal's clipboard is the fallback when
+  the system clipboard is unreachable: `Osc52Mode` says how the escape
+  sequence should be written, `ClipboardPath` names where the system
+  clipboard lives, `CopyOutcome` says what happened, and
+  `copy_with_fallback` tries the system path first and falls back to the
+  terminal's own.
+
+- **The transcript has a display axis.** Rows can now hide a tool's call, its
+  result, or both (`ToolDisplay`), the thinking panel folds to a settled
+  thought, titles fold into one-row meta rows, and a prose handoff marks
+  the box a result was handed off in. The result carries a truncation
+  provenance hint so a cut row can say why it was cut.
+
+- **The turn settle repaints fully.** Terminal residue left over from the
+  turn's own rendering healed itself; the repaint is full, not partial.
+
+- **A press off the content arms the drag instead of killing it.** The mouse
+  handler no longer drops the interaction when the press lands outside the
+  content area.
+
+- **A contained panic leaves the terminal armed.** When a run's panic was
+  caught, the terminal could be left in a raw-mode state that made the shell
+  unusable; the terminal is restored.
+
+- **The session's custom metrics flush at quit.** The custom metrics a
+  session recorded were lost when the process ended; they are written out.
+
+### Changed
+- **Wake delivery is delegated to the framework.** The background-task wake
+  is `phi_agent::bg_wake`'s policy now; the TUI supplies the registry
+  observations and executes the side effects.
+
+- **Rendering materializes a window, not the whole transcript.** The frame
+  cost is O(window) and the commit cost is O(new) — a long session no longer
+  re-renders everything on every turn.
+
+- **Dependency requirements bumped.** `phi-agent` 0.25.0 → 0.26.0 and
+  `phi-kernel-tools` 0.17.0 → 0.17.1 — one version of each family crate in
+  the graph.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added

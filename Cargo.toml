@@ -1,6 +1,6 @@
 [package]
 name = "phi-agent-tui"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "Reusable terminal-app shell for LLM agent products: event loop, transcript translation, theme, approval/ask interaction machinery, and the ShellSpec/ShellHandles wire-up. No product strategy lives here."
 license = "MIT OR Apache-2.0"
@@ -13,15 +13,15 @@ categories = ["command-line-interface", "development-tools"]
 # interaction vocabulary (ApprovalItem / AskAnswer / AskOption / ApprovalHandler).
 # The shell consumes it; it never builds an agent (design notes §5: the product
 # assembles its own agent and hands it in).
-phi-agent = { version = "0.25.0", features = ["skill", "multi-agent"] }
+phi-agent = { version = "0.25.0", features = ["skill", "multi-agent", "shell"] , path = "../phi-agent"}
 # Chat-TUI component layer (lines / transcript / stream / wrap / viewport /
 # selection / picker / completer / markdown / diff) — pure widgets, no agent
 # semantics (phi-tui's own charter).
-phi-tui = { version = "0.5.0" }
+phi-tui = { version = "0.5.0" , path = "../phi-tui"}
 # Background shell task registry (the quit path shuts it down) + tail reader.
-phi-kernel-tools = { version = "0.17.0", features = ["shell"] }
+phi-kernel-tools = { version = "0.17.0", features = ["shell"] , path = "../phi-kernel-tools"}
 # Per-turn token usage telemetry + session metrics (observability = mechanism).
-phi-telemetry = { version = "0.10.0" }
+phi-telemetry = { version = "0.10.0" , path = "../phi-telemetry"}
 # Log sinks; the shell re-points them at the resumed session's log file.
 log-core = "0.1.5"
 
@@ -56,3 +56,14 @@ tempfile = "3"
 # our own byte twiddling, not the reader).
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+# LOCAL DEV ONLY — DO NOT COMMIT
+# The release script strips this section (publish resolves from crates.io).
+# Restored after each release so the sibling checkouts stay visible: a local
+# change in a family crate must reach phimint without a publish.
+[patch.crates-io]
+llm-trait = { path = "../llm-providers/llm-trait" }
+llm-unified = { path = "../llm-providers" }
+phi-agent = { path = "../phi-agent" }
+phi-tui = { path = "../phi-tui" }
+phi-kernel-tools = { path = "../phi-kernel-tools" }
+phi-telemetry = { path = "../phi-telemetry" }
