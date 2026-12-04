@@ -13,13 +13,13 @@ categories = ["command-line-interface", "development-tools"]
 # interaction vocabulary (ApprovalItem / AskAnswer / AskOption / ApprovalHandler).
 # The shell consumes it; it never builds an agent (design notes §5: the product
 # assembles its own agent and hands it in).
-phi-agent = { version = "0.25.0", features = ["skill", "multi-agent", "shell"] , path = "../phi-agent"}
+phi-agent = { version = "0.26.0", features = ["skill", "multi-agent", "shell"] , path = "../phi-agent"}
 # Chat-TUI component layer (lines / transcript / stream / wrap / viewport /
 # selection / picker / completer / markdown / diff) — pure widgets, no agent
 # semantics (phi-tui's own charter).
 phi-tui = { version = "0.5.0" , path = "../phi-tui"}
 # Background shell task registry (the quit path shuts it down) + tail reader.
-phi-kernel-tools = { version = "0.17.0", features = ["shell"] , path = "../phi-kernel-tools"}
+phi-kernel-tools = { version = "0.17.1", features = ["shell"] , path = "../phi-kernel-tools"}
 # Per-turn token usage telemetry + session metrics (observability = mechanism).
 phi-telemetry = { version = "0.10.0" , path = "../phi-telemetry"}
 # Log sinks; the shell re-points them at the resumed session's log file.
