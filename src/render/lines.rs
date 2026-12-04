@@ -162,8 +162,9 @@ pub(super) fn meta_row_budget(app: &App) -> Option<usize> {
     }
 }
 
-/// Split an elision budget into `(head, tail)` for [`elide_head_tail`]: the
-/// head names what is operated on, the tail keeps the verdict (`| wc -l`).
+/// Split an elision budget into `(head, tail)` for
+/// [`elide_head_tail`](phi_tui::wrap::elide_head_tail): the head names what
+/// is operated on, the tail keeps the verdict (`| wc -l`).
 fn head_tail_budget(budget: usize) -> (usize, usize) {
     let head = budget * 3 / 5;
     (head, budget.saturating_sub(head).saturating_sub(3))

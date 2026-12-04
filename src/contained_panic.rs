@@ -50,7 +50,7 @@ pub(crate) fn is_contained() -> bool {
 }
 
 /// A future whose every poll is a containing scope: a panic inside a
-/// supervised task (spawned under [`crate::run`] supervision) unwinds only
+/// supervised task (spawned under the run loop's supervision) unwinds only
 /// that task, so the hook must leave the terminal alone there too. The guard
 /// is re-entered per poll — a task may migrate between worker threads across
 /// awaits, and the flag is thread-local.
@@ -76,7 +76,7 @@ impl<F: Future> Future for Contained<F> {
 /// The hook's restore policy. Pure so the rule is pin-able in unit tests.
 ///
 /// - `panic = "abort"`: every panic kills the process and no unwind ever
-///   reaches [`crate::run::notices`]' guard — the hook's restore is the only
+///   reaches the run loop's terminal guard — the hook's restore is the only
 ///   one that runs, so it always restores.
 /// - `panic = "unwind"`: a contained panic leaves the process and the TUI
 ///   alive; restoring there yanks the drawing screen out from under the loop.
