@@ -302,7 +302,7 @@ impl App {
         // text as typed. The completer's Confirm-with-empty-selection
         // degrades to Cancelled, whose wipe-the-line semantics silently
         // deleted the whole command before it ever reached `parse_command`
-        // (observed in session 20261015_35ab9031: every `/tools off add_tool`
+        // (observed in session 20261015_35ab9031: every `/tools off tool_register`
         // vanished without a trace while the agent was idle). While a turn
         // runs the line just waits in the composer — same no-submit criterion
         // as a plain Enter.

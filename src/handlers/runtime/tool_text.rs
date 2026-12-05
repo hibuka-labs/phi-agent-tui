@@ -3,7 +3,7 @@
 
 use phi_tui::diff::{diff_to_hunks, diff_to_hunks_indexed};
 use phi_tui::lines::{DiffHunk, LineDetail, LineKind, MetaHead, OutputLine, ToolState};
-use phi_tui::wrap::{Elide, elide, one_line};
+use phi_tui::wrap::{Elide, elide, elide_head_tail, one_line};
 use unicode_width::UnicodeWidthStr;
 
 use crate::theme::ShellToken;
@@ -170,11 +170,11 @@ const DEFAULT_NUMBERS: &[(&str, &str, u64)] = &[
     ("history_search_contents", "limit", 10),
     ("list_files", "limit", 500),
     ("notes_list_files", "max_results", 50),
-    ("notes_read_file", "start_line", 1),
+    ("notes_read", "start_line", 1),
     ("notes_search_contents", "max_files", 20),
     ("notes_search_contents", "max_matches", 5),
     ("read_file", "limit", 2_000),
-    ("search_content", "max_results", 20),
+    ("search", "max_results", 20),
     ("task_output", "timeout_ms", 120_000),
 ];
 
@@ -218,9 +218,7 @@ fn is_default_noise(
         serde_json::Value::String(s) => match (tool_name, key) {
             // "Wherever the tool already is": the workspace the process runs
             // in, spelled absolute or as `.`.
-            ("execute_command", "working_dir")
-            | ("list_files", "path")
-            | ("search_content", "path") => {
+            ("execute_command", "working_dir") | ("list_files", "path") | ("search", "path") => {
                 let s = s.trim();
                 s == "." || std::path::Path::new(s) == workspace_root
             }
@@ -301,19 +299,53 @@ fn args_label(
         .unwrap_or(false);
     let mut parts: Vec<String> = Vec::new();
     let mut remaining = budget;
+
+    // The purpose is the call's intent — the one part of the row that says
+    // WHY (C 域 §3.1). It gets its space reserved FIRST and rides the tail,
+    // so a long command can never squeeze it out (the request that started
+    // this: 「最后要显示出 purpose」). A purpose longer than its share is cut
+    // at the tail — it is a short phrase by contract, and a middle cut would
+    // turn it into fragments.
+    const PURPOSE_MAX_COLS: usize = 40;
+    let purpose_text = obj
+        .get("purpose")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mut purpose_part: Option<String> = None;
+    if let Some(purpose) = purpose_text {
+        // Keep the HEAD of the purpose (its head is the intent; its tail is
+        // filler) — `Elide::Head` cuts the end.
+        let shown = elide(purpose, PURPOSE_MAX_COLS, Elide::Head);
+        let part = format!("purpose={shown}");
+        let need = part.width() + 2; // the two-space separator
+        if need >= remaining {
+            // Too narrow for both: the intent wins the row.
+            let keep = remaining.saturating_sub("purpose=".width());
+            let shown = elide(purpose, keep, Elide::Head);
+            purpose_part = Some(format!("purpose={shown}"));
+            remaining = 0;
+        } else {
+            remaining -= need;
+            purpose_part = Some(part);
+        }
+    }
+
     // `command` leads, bare: it IS the call (every other knob decorates it),
     // and putting it first spends the row's columns on the payload instead of
     // on flags. The rest keeps JSON (alphabetical) order.
     if let Some(serde_json::Value::String(s)) = obj.get("command") {
         let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
         if !flat.is_empty() {
-            let shown = elide(&flat, remaining, Elide::Head);
+            // Middle cut: a command's tail (`| tail -15`, `2>&1`) carries
+            // meaning that a head-only cut drops.
+            let shown = elide_middle(&flat, remaining);
             remaining = remaining.saturating_sub(shown.width() + 2);
             parts.push(shown);
         }
     }
     for (k, v) in obj {
-        if k == "command" {
+        if k == "command" || k == "purpose" {
             continue;
         }
         if SKIP.contains(&k.as_str()) {
@@ -370,7 +402,33 @@ fn args_label(
             _ => {}
         }
     }
-    parts.join("  ")
+    let mut label = parts.join("  ");
+    if let Some(purpose) = purpose_part {
+        if !label.is_empty() {
+            label.push_str("  ");
+        }
+        label.push_str(&purpose);
+    }
+    label
+}
+
+/// Middle truncation inside a column budget: keep the head and the tail, cut
+/// the middle (phi-tui's `elide_head_tail`, budget-corrected — the helper
+/// may return three columns wider than head+tail).
+///
+/// The tail gets about a third of the budget: a command's tail (`| tail -15`,
+/// `2>&1`) says what the command really did, while the head only says which
+/// program ran.
+fn elide_middle(s: &str, max_cols: usize) -> String {
+    if s.width() <= max_cols {
+        return s.to_string();
+    }
+    if max_cols <= 3 {
+        return ".".repeat(max_cols);
+    }
+    let tail_cols = ((max_cols - 3) / 3).max(4).min(max_cols - 3);
+    let head_cols = max_cols - 3 - tail_cols;
+    elide_head_tail(s, head_cols, tail_cols)
 }
 
 /// Milliseconds in the unit a human would say: `180000` → `3m`, `12000` →
@@ -697,7 +755,7 @@ pub(super) fn conclusion_label(tool: &str, summary: &str) -> Option<String> {
             Some(format!("read {name} ({n} {})", plural(n, "line", "lines")))
         }
         // `20 match(es) for 'pattern':`
-        "search_content" => {
+        "search" => {
             let (n, rest) = head.split_once(" match(es) for '")?;
             let n: u64 = n.trim().parse().ok()?;
             let pattern = rest.strip_suffix("':")?;
@@ -760,7 +818,7 @@ mod conclusion_label_tests {
         );
         assert_eq!(
             conclusion_label(
-                "search_content",
+                "search",
                 "20 match(es) for 'VerifyGate|ledger':\nsrc/x.rs:1: hit"
             ),
             Some("found 20 matches (VerifyGate|ledger)".to_string())
@@ -786,5 +844,81 @@ mod conclusion_label_tests {
         );
         assert_eq!(conclusion_label("read_file", "weird shape here"), None);
         assert_eq!(conclusion_label("task_output", "any text"), None);
+    }
+}
+
+#[cfg(test)]
+mod invocation_intent_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn label(args: serde_json::Value, budget: usize) -> String {
+        args_label(
+            "execute_command",
+            &args,
+            budget,
+            std::path::Path::new("/tmp"),
+        )
+    }
+
+    /// protects: the intent survives a long command — the command is cut in
+    /// the MIDDLE (its tail carries meaning) and the purpose always rides the
+    /// tail of the row. fails_when: a long command squeezes the purpose out,
+    /// or the command loses its tail. why_new=the reserve (the request that
+    /// started this: 「中间截断，最后要显示出 purpose」).
+    #[test]
+    fn a_long_command_keeps_both_its_tail_and_the_purpose() {
+        let out = label(
+            json!({
+                "command": "cargo test --all-features --workspace --all-targets 2>&1 | tail -15",
+                "purpose": "再次运行测试确认全绿",
+            }),
+            72,
+        );
+        assert!(out.contains("..."), "the command must be cut: {out}");
+        assert!(out.contains("tail -15"), "the tail must survive: {out}");
+        assert!(out.contains("purpose="), "the intent must survive: {out}");
+        assert!(
+            out.trim_end().ends_with("再次运行测试确认全绿"),
+            "the purpose must ride the tail: {out}"
+        );
+    }
+
+    /// protects: a narrow row gives the intent priority — the purpose wins
+    /// the row when both cannot fit, because it is the only part that says
+    /// why. fails_when: the row shows a cut command and no purpose.
+    #[test]
+    fn a_narrow_row_gives_the_purpose_priority() {
+        let out = label(
+            json!({
+                "command": "cargo test --all-features --workspace 2>&1 | tail -15",
+                "purpose": "确认全绿",
+            }),
+            26,
+        );
+        assert!(out.contains("purpose="), "{out}");
+        assert!(out.contains("确认全绿"), "{out}");
+    }
+
+    /// protects: a purpose longer than its share is cut at the tail, never
+    /// in the middle — it is a short phrase by contract, and a middle cut
+    /// would leave fragments. fails_when: a long purpose loses its head or
+    /// its middle. why_new=the cap.
+    #[test]
+    fn an_over_long_purpose_is_cut_at_its_tail() {
+        let long = "再次运行测试确认全绿并且顺便看看有没有新的失败用例需要跟进处理";
+        let out = label(json!({"command": "cargo test", "purpose": long}), 120);
+        assert!(out.contains("purpose=再次运行测试确认全绿"), "{out}");
+        assert!(!out.contains("需要跟进处理"), "the tail must be cut: {out}");
+    }
+
+    /// protects: a call without a purpose keeps the old shape — the reserve
+    /// is invisible when there is no intent to show. fails_when: an empty
+    /// `purpose=` shows up. why_new=the reserve.
+    #[test]
+    fn a_call_without_a_purpose_is_unchanged() {
+        let out = label(json!({"command": "cargo test --all"}), 60);
+        assert!(!out.contains("purpose"), "{out}");
+        assert!(out.starts_with("cargo test"), "{out}");
     }
 }

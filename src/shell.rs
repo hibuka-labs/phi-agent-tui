@@ -683,7 +683,7 @@ mod tests {
     fn command_matches_the_whole_first_word_only() {
         let s = spec("tools");
         assert!(s.matches("/tools"));
-        assert!(s.matches("/tools off add_tool"));
+        assert!(s.matches("/tools off tool_register"));
         assert!(s.matches("  /tools  "));
         assert!(s.matches("/tools\tx"));
         // The name must be the whole first word, never a prefix of one —

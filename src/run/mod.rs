@@ -349,7 +349,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         };
 
         // Per-session product boot (design §3): the product builds its session
-        // tools (registered root-only like `add_tool`) and hands over the
+        // tools (registered root-only like `tool_register`) and hands over the
         // queues the run loop serves — the `ask_user` picker queue and the
         // product panel's consent prompts. Re-armed every session iteration:
         // a `/resume` switch must not carry one session's queues into the

@@ -348,13 +348,13 @@ fn slash_esc_cancels() {
 
 /// Zero matches + Enter = the real command is still sent (`/tools off <key>`),
 /// not swallowed whole. Regression: in session 20261015_35ab9031
-/// `/tools off add_tool` was erased every time by the picker's Cancelled
+/// `/tools off tool_register` was erased every time by the picker's Cancelled
 /// semantics, so the command never reached parse_command.
 #[test]
 fn slash_enter_with_no_match_submits_the_typed_command() {
     let mut app = app_with_skills();
     app.handle_key(KeyCode::Char('/'), KeyModifiers::NONE);
-    for c in "tools off add_tool".chars() {
+    for c in "tools off tool_register".chars() {
         app.handle_key(KeyCode::Char(c), KeyModifiers::NONE);
     }
     // Zero matches (the fixture has no tools skill) — the picker is still open.
@@ -363,7 +363,7 @@ fn slash_enter_with_no_match_submits_the_typed_command() {
     assert!(app.slash().is_none(), "picker should close after Enter");
     assert_eq!(
         action,
-        Some(Action::Submit("/tools off add_tool".into())),
+        Some(Action::Submit("/tools off tool_register".into())),
         "no-match Enter must submit the typed text verbatim"
     );
     assert!(app.composer.is_empty(), "composer cleared on submit");
@@ -376,7 +376,7 @@ fn slash_enter_with_no_match_while_running_closes_picker_without_submit() {
     let mut app = app_with_skills();
     app.running = true;
     app.handle_key(KeyCode::Char('/'), KeyModifiers::NONE);
-    for c in "tools off add_tool".chars() {
+    for c in "tools off tool_register".chars() {
         app.handle_key(KeyCode::Char(c), KeyModifiers::NONE);
     }
     let action = app.handle_key(KeyCode::Enter, KeyModifiers::NONE);
@@ -384,7 +384,7 @@ fn slash_enter_with_no_match_while_running_closes_picker_without_submit() {
     assert_eq!(action, None, "no submit while running");
     assert_eq!(
         app.composer.text(),
-        "/tools off add_tool",
+        "/tools off tool_register",
         "text stays in the composer for later"
     );
 }
@@ -613,19 +613,19 @@ fn twin_snapshot_slash_select_replaces_prefix() {
 fn twin_snapshot_slash_no_match_enter_idle_submits() {
     let mut app = app_with_skills();
     let mut keys = vec![KeyCode::Char('/')];
-    keys.extend("tools off add_tool".chars().map(KeyCode::Char));
+    keys.extend("tools off tool_register".chars().map(KeyCode::Char));
     keys.push(KeyCode::Enter);
 
     let trace = key_trace(&mut app, &keys);
     assert_eq!(
         trace.last().map(String::as_str),
-        Some(r#"<Enter> => text="" closed act=Some(Submit("/tools off add_tool"))"#),
+        Some(r#"<Enter> => text="" closed act=Some(Submit("/tools off tool_register"))"#),
         "full trace: {trace:#?}"
     );
     // Every intermediate step just echoes the typed prefix into the composer.
     assert_eq!(trace[0], r#"/ => text="/" slash("") act=None"#);
-    for (i, c) in "tools off add_tool".chars().enumerate() {
-        let typed: String = "tools off add_tool".chars().take(i + 1).collect();
+    for (i, c) in "tools off tool_register".chars().enumerate() {
+        let typed: String = "tools off tool_register".chars().take(i + 1).collect();
         let expected = format!(
             "{} => text={:?} slash({:?}) act=None",
             key_label(KeyCode::Char(c)),
@@ -643,13 +643,13 @@ fn twin_snapshot_slash_no_match_enter_while_running_keeps_text() {
     let mut app = app_with_skills();
     app.running = true;
     let mut keys = vec![KeyCode::Char('/')];
-    keys.extend("tools off add_tool".chars().map(KeyCode::Char));
+    keys.extend("tools off tool_register".chars().map(KeyCode::Char));
     keys.push(KeyCode::Enter);
 
     let trace = key_trace(&mut app, &keys);
     assert_eq!(
         trace.last().map(String::as_str),
-        Some(r#"<Enter> => text="/tools off add_tool" closed act=None"#),
+        Some(r#"<Enter> => text="/tools off tool_register" closed act=None"#),
         "full trace: {trace:#?}"
     );
 }
