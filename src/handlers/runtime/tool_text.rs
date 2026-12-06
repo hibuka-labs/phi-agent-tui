@@ -305,11 +305,12 @@ fn args_label(
     // The purpose is the call's intent (C 域 §3.1) — the one part of the
     // row that says WHY. Since the 2026-12-06 revision it no longer fights
     // the command for row columns: the command gets the whole row, and the
-    // purpose rides a trailing `  purpose=` segment that the renderer moves
+    // purpose rides a trailing `  purpose …` segment that the renderer moves
     // onto its own grey row (or keeps inline when it is the row's only
     // visible content — see `split_purpose_tail` in render/lines.rs). The
-    // cap is the caption's: a phrase, not a paragraph (the audit keeps 200
-    // chars; the contract is one line).
+    // label is a caption, not a `key=value` argument (the `=` is exactly
+    // what made it read like one). The cap is the caption's: a phrase, not
+    // a paragraph (the audit keeps 200 chars; the contract is one line).
     const PURPOSE_MAX_COLS: usize = 64;
     let purpose_text = obj
         .get("purpose")
@@ -399,7 +400,7 @@ fn args_label(
         if !label.is_empty() {
             label.push_str("  ");
         }
-        label.push_str("purpose=");
+        label.push_str("purpose ");
         label.push_str(&shown);
     }
     label
@@ -873,7 +874,7 @@ mod invocation_intent_tests {
             72,
         );
         let (cmd, _) = out
-            .split_once("  purpose=")
+            .split_once("  purpose ")
             .expect("purpose rides the tail");
         assert_eq!(
             cmd,
@@ -900,7 +901,7 @@ mod invocation_intent_tests {
             "the verdict tail must survive: {out}"
         );
         assert!(
-            out.trim_end().ends_with("purpose=再次运行测试确认全绿"),
+            out.trim_end().ends_with("purpose 再次运行测试确认全绿"),
             "the purpose must survive: {out}"
         );
     }
@@ -914,7 +915,7 @@ mod invocation_intent_tests {
         let fits = "目的".repeat(16); // 32 CJK chars = 64 cols exactly
         let out = label(json!({"command": "cargo test", "purpose": &fits}), 120);
         assert!(
-            out.trim_end().ends_with(&format!("purpose={fits}")),
+            out.trim_end().ends_with(&format!("purpose {fits}")),
             "a phrase at the cap stays whole: {out}"
         );
 
@@ -922,7 +923,7 @@ mod invocation_intent_tests {
         let out = label(json!({"command": "cargo test", "purpose": long}), 120);
         assert!(
             out.trim_end()
-                .ends_with(&format!("purpose={}...", "目的".repeat(15))),
+                .ends_with(&format!("purpose {}...", "目的".repeat(15))),
             "head kept, tail cut: {out}"
         );
     }
@@ -942,7 +943,7 @@ mod invocation_intent_tests {
             }),
             80,
         );
-        assert_eq!(out, "purpose=统计今天各文件上传完成情况");
+        assert_eq!(out, "purpose 统计今天各文件上传完成情况");
     }
 
     /// protects: a call without a purpose keeps the old shape — nothing to

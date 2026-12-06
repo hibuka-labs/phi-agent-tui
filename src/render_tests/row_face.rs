@@ -184,13 +184,13 @@ fn purpose_rides_its_own_row_under_the_call() {
         lines[i]
     );
     assert!(
-        i + 1 < lines.len() && lines[i + 1].contains("purpose=定位后端上传三个命令的处理类"),
+        i + 1 < lines.len() && lines[i + 1].contains("purpose 定位后端上传三个命令的处理类"),
         "the caption is the row right under the call: {:?}",
         &lines[i..lines.len().min(i + 2)]
     );
-    let runs = snapshot_row_colors(&mut app, 100, 20, "purpose=");
+    let runs = snapshot_row_colors(&mut app, 100, 20, "purpose ");
     assert_eq!(
-        name_run(&runs, "purpose="),
+        name_run(&runs, "purpose "),
         ratatui::style::Color::Gray,
         "the caption is grey: {runs:?}"
     );
@@ -219,13 +219,13 @@ fn a_purpose_alone_stays_on_the_call_row() {
         .position(|l| l.contains("code_cell"))
         .expect("call row missing");
     assert!(
-        lines[i].contains("purpose=统计今天各文件上传完成情况"),
+        lines[i].contains("purpose 统计今天各文件上传完成情况"),
         "the lone purpose stays on the call row: {}",
         lines[i]
     );
     if let Some(next) = lines.get(i + 1) {
         assert!(
-            !next.contains("purpose="),
+            !next.contains("purpose "),
             "no caption row under a lone purpose: {next}"
         );
     }

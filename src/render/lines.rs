@@ -59,21 +59,24 @@ pub(super) fn split_tool_body(body: &str) -> (&str, &str) {
 /// Split an invocation body's args into the argument part and the purpose.
 ///
 /// The contract (producer: `handlers::runtime::tool_text::args_label`): a
-/// purpose rides a trailing `  purpose=…` segment, and only when other
-/// visible args precede it. Every value is whitespace-flattened before it
-/// joins the row, so `  ` appears only as a separator and the split is
-/// unambiguous — the same trick [`split_tool_body`] plays on the tool name.
+/// purpose is the tail segment after the last `  ` separator, spelled
+/// `purpose …`, and only when other visible args precede it. Every value is
+/// whitespace-flattened before it joins the row, so `  ` appears only as a
+/// separator — and reading the *tail segment* (never a match mid-value) is
+/// what keeps a value that merely mentions `purpose ` from being mistaken
+/// for the intent.
 ///
 /// Returns `(args, purpose)`: `args == None` means the purpose IS the whole
 /// args — the content rule's lone case, which stays on the call row instead
 /// of becoming a caption under a bare title.
 pub(super) fn split_purpose_tail(args: &str) -> (Option<&str>, Option<&str>) {
-    if let Some((before, purpose)) = args.rsplit_once("  purpose=")
+    if let Some((before, seg)) = args.rsplit_once("  ")
+        && let Some(purpose) = seg.strip_prefix("purpose ")
         && !before.is_empty()
     {
         return (Some(before), Some(purpose));
     }
-    match args.strip_prefix("purpose=") {
+    match args.strip_prefix("purpose ") {
         Some(purpose) => (None, Some(purpose)),
         None => (Some(args), None),
     }
@@ -271,7 +274,7 @@ pub(super) fn tool_invocation_line(
     let caption = purpose.filter(|_| !lone_purpose).map(|p| {
         // The caption owns the whole row (the row's only content), still
         // capped at the commit-side 64 so it never becomes a paragraph.
-        const CAPTION_PREFIX: &str = "  purpose=";
+        const CAPTION_PREFIX: &str = "  purpose ";
         let cap = match max_cols {
             Some(budget) => budget.saturating_sub(CAPTION_PREFIX.len()).max(4),
             None => usize::MAX,
@@ -478,7 +481,7 @@ mod purpose_tail_tests {
     #[test]
     fn other_args_send_the_purpose_to_its_own_row() {
         assert_eq!(
-            split_purpose_tail("ls -la  purpose=统计今天各文件上传完成情况"),
+            split_purpose_tail("ls -la  purpose 统计今天各文件上传完成情况"),
             (Some("ls -la"), Some("统计今天各文件上传完成情况"))
         );
     }
@@ -489,7 +492,7 @@ mod purpose_tail_tests {
     #[test]
     fn a_purpose_alone_stays_inline() {
         assert_eq!(
-            split_purpose_tail("purpose=统计今天各文件上传完成情况"),
+            split_purpose_tail("purpose 统计今天各文件上传完成情况"),
             (None, Some("统计今天各文件上传完成情况"))
         );
     }
@@ -503,18 +506,23 @@ mod purpose_tail_tests {
     }
 
     /// protects: the flatten contract's teeth — a value that merely mentions
-    /// `purpose=` with a single space stays args, while a purpose whose own
-    /// text mentions `purpose=` still splits at the separator. fails_when:
-    /// the split matches inside a value.
+    /// `purpose ` with a single space stays args, a purpose whose own text
+    /// mentions `purpose ` still splits at the tail segment, and a bare arg
+    /// value literally called `purpose` does not impersonate that segment.
+    /// fails_when: the split matches inside a value.
     #[test]
-    fn only_the_double_space_separator_splits() {
+    fn only_the_tail_segment_splits() {
         assert_eq!(
-            split_purpose_tail("grep purpose=x a.rs"),
-            (Some("grep purpose=x a.rs"), None)
+            split_purpose_tail("grep purpose x a.rs"),
+            (Some("grep purpose x a.rs"), None)
         );
         assert_eq!(
-            split_purpose_tail("ls -la  purpose=改 purpose= 显示"),
-            (Some("ls -la"), Some("改 purpose= 显示"))
+            split_purpose_tail("ls -la  purpose 改 purpose 显示"),
+            (Some("ls -la"), Some("改 purpose 显示"))
+        );
+        assert_eq!(
+            split_purpose_tail("cmd  purpose  tail"),
+            (Some("cmd  purpose  tail"), None)
         );
     }
 }
