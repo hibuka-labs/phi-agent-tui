@@ -68,16 +68,21 @@ pub(super) fn content_rows(
         match detail {
             phi_tui::lines::LineDetail::Diff { path, hunks } => {
                 // Invocation line: same composed tool row as everywhere
-                // else (state glyph + name + grey args).
-                let styled = tool_invocation_line(
+                // else (state glyph + name + grey args), plus the purpose's
+                // caption row when the body carries one.
+                let (call, caption) = tool_invocation_line(
                     &line.text,
                     line.tool_state,
                     ctx.spinner,
                     theme,
                     ctx.meta_budget,
                 );
-                let text = line_plain_text(&styled);
-                out.push(ContentRow::broken(styled, text));
+                let text = line_plain_text(&call);
+                out.push(ContentRow::broken(call, text));
+                if let Some(caption) = caption {
+                    let text = line_plain_text(&caption);
+                    out.push(ContentRow::broken(caption, text));
+                }
 
                 // Diff header: "┌─ path"
                 let header_text = format!("┌─ {path}");
@@ -229,7 +234,7 @@ pub(super) fn content_rows(
                 // Only display changes: `raw` always holds the tool's
                 // answer whole, so the transcript, selection and copy are
                 // unaffected by which tier is on.
-                let meta = if kind == LineKind::Tool {
+                let (styled, caption) = if kind == LineKind::Tool {
                     tool_invocation_line(
                         &line.text,
                         line.tool_state,
@@ -238,11 +243,17 @@ pub(super) fn content_rows(
                         ctx.meta_budget,
                     )
                 } else {
-                    result_meta_line(&line.text, kind, theme, ctx.meta_budget)
+                    (
+                        result_meta_line(&line.text, kind, theme, ctx.meta_budget),
+                        None,
+                    )
                 };
-                let styled = meta;
                 let meta_text = line_plain_text(&styled);
                 out.push(ContentRow::broken(styled, meta_text));
+                if let Some(caption) = caption {
+                    let text = line_plain_text(&caption);
+                    out.push(ContentRow::broken(caption, text));
+                }
 
                 // Which payload rows the tier owes: the meta row's
                 // relationship to `raw`'s head is recorded at commit time
@@ -330,7 +341,7 @@ pub(super) fn content_rows(
         // A tool invocation is composed (state glyph + name + grey args),
         // a result row splits the connector from the answer — only these
         // two need anything fancier than "paint the whole line".
-        let styled = if kind == LineKind::Tool {
+        let (styled, caption) = if kind == LineKind::Tool {
             tool_invocation_line(
                 &line.text,
                 line.tool_state,
@@ -339,15 +350,21 @@ pub(super) fn content_rows(
                 ctx.meta_budget,
             )
         } else if kind == LineKind::ToolResult {
-            result_meta_line(&line.text, kind, theme, ctx.meta_budget)
+            (
+                result_meta_line(&line.text, kind, theme, ctx.meta_budget),
+                None,
+            )
         } else if kind == LineKind::System && spans.is_empty() {
             // Command answers (usage hints, /tools, /connect, install
             // results) are plain System text but not uniform: a status
             // glyph takes its hue, a column-aligned label reads strong.
             // Banner and verdict rows carry spans and keep `span_line`.
-            system_info_line(&line.text, theme)
+            (system_info_line(&line.text, theme), None)
         } else {
-            span_line(&line.text, spans, style_for(kind, theme), theme)
+            (
+                span_line(&line.text, spans, style_for(kind, theme), theme),
+                None,
+            )
         };
         // Exempt `push_styled_line` rows (spans + no `original`) from the
         // wrap below. They are fixed-width chrome — banner wordmark art and
@@ -373,6 +390,12 @@ pub(super) fn content_rows(
                     seam,
                 });
             }
+        }
+        // The purpose's caption row, under the call row it belongs to
+        // (pre-elided to fit, so it never wraps into a paragraph).
+        if let Some(caption) = caption {
+            let text = line_plain_text(&caption);
+            out.push(ContentRow::broken(caption, text));
         }
     }
     out

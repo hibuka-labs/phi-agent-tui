@@ -56,6 +56,29 @@ pub(super) fn split_tool_body(body: &str) -> (&str, &str) {
     body.split_once("  ").unwrap_or((body, ""))
 }
 
+/// Split an invocation body's args into the argument part and the purpose.
+///
+/// The contract (producer: `handlers::runtime::tool_text::args_label`): a
+/// purpose rides a trailing `  purpose=…` segment, and only when other
+/// visible args precede it. Every value is whitespace-flattened before it
+/// joins the row, so `  ` appears only as a separator and the split is
+/// unambiguous — the same trick [`split_tool_body`] plays on the tool name.
+///
+/// Returns `(args, purpose)`: `args == None` means the purpose IS the whole
+/// args — the content rule's lone case, which stays on the call row instead
+/// of becoming a caption under a bare title.
+pub(super) fn split_purpose_tail(args: &str) -> (Option<&str>, Option<&str>) {
+    if let Some((before, purpose)) = args.rsplit_once("  purpose=")
+        && !before.is_empty()
+    {
+        return (Some(before), Some(purpose));
+    }
+    match args.strip_prefix("purpose=") {
+        Some(purpose) => (None, Some(purpose)),
+        None => (Some(args), None),
+    }
+}
+
 /// Style for a tool state's leading glyph — the one row element whose meaning
 /// is "how is this call doing", so it gets the state colour.
 pub(super) fn tool_state_style(state: ToolState, theme: Theme) -> Style {
@@ -186,28 +209,47 @@ fn head_tail_budget(budget: usize) -> (usize, usize) {
 /// `max_cols` bounds the whole row (codex borrow, 2026-11-28): the args are
 /// middle-elided so one call is one row and both ends survive — the command's
 /// tail carries meaning a head-only cut drops.
+///
+/// Returns the call row and the purpose's grey caption row (2026-12-06
+/// revision: the purpose used to ride the row tail and fight the command for
+/// columns). The caption only exists when other args precede the purpose —
+/// a lone purpose stays on the call row, where it is the row's content and
+/// not a caption under a bare title.
 pub(super) fn tool_invocation_line(
     text: &str,
     state: Option<ToolState>,
     spinner: &str,
     theme: Theme,
     max_cols: Option<usize>,
-) -> Line<'static> {
+) -> (Line<'static>, Option<Line<'static>>) {
     let Some(state) = state else {
-        return Line::from(Span::styled(
-            text.to_string(),
-            style_for(LineKind::Tool, theme),
-        ));
+        return (
+            Line::from(Span::styled(
+                text.to_string(),
+                style_for(LineKind::Tool, theme),
+            )),
+            None,
+        );
     };
     let body = text.strip_prefix("* ").unwrap_or(text);
     let (who, args) = split_tool_body(body);
+    let (args_rest, purpose) = split_purpose_tail(args);
+    let lone_purpose = args_rest.is_none();
+    let args_text = args_rest.unwrap_or(args);
     let args = match max_cols {
         Some(budget) => {
             let used = 2 + who.chars().count() + 2; // glyph + space + name + gap
-            let (head, tail) = head_tail_budget(budget.saturating_sub(used).max(12));
-            phi_tui::wrap::elide_head_tail(args, head, tail)
+            let avail = budget.saturating_sub(used).max(12);
+            if lone_purpose {
+                // An intent phrase is head-kept — a middle cut would leave
+                // fragments where a command's middle is expendable.
+                elide(args_text, avail, Elide::Head)
+            } else {
+                let (head, tail) = head_tail_budget(avail);
+                phi_tui::wrap::elide_head_tail(args_text, head, tail)
+            }
         }
-        None => args.to_string(),
+        None => args_text.to_string(),
     };
     let glyph = match state {
         ToolState::Running => spinner,
@@ -225,7 +267,22 @@ pub(super) fn tool_invocation_line(
             Style::default().fg(theme.muted),
         ));
     }
-    Line::from(spans)
+    let call = Line::from(spans);
+    let caption = purpose.filter(|_| !lone_purpose).map(|p| {
+        // The caption owns the whole row (the row's only content), still
+        // capped at the commit-side 64 so it never becomes a paragraph.
+        const CAPTION_PREFIX: &str = "  purpose=";
+        let cap = match max_cols {
+            Some(budget) => budget.saturating_sub(CAPTION_PREFIX.len()).max(4),
+            None => usize::MAX,
+        };
+        let shown = elide(p, cap, Elide::Head);
+        Line::from(Span::styled(
+            format!("{CAPTION_PREFIX}{shown}"),
+            Style::default().fg(theme.muted),
+        ))
+    });
+    (call, caption)
 }
 
 /// Row indent for a folded block's payload.
@@ -408,5 +465,56 @@ pub(super) fn apply_selection(line: &mut Line<'static>, app: &App, vis_idx: usiz
     let plain = line_plain_text(line);
     if let Some((lo, hi)) = app.selected_cols(vis_idx, &plain) {
         paint_bg(line, app.theme().selection_bg, lo, hi);
+    }
+}
+
+#[cfg(test)]
+mod purpose_tail_tests {
+    use super::split_purpose_tail;
+
+    /// protects: other visible args send the purpose to its own row — the
+    /// split reads the trailing `  purpose=` segment. fails_when: the purpose
+    /// stays on the call row beside the command.
+    #[test]
+    fn other_args_send_the_purpose_to_its_own_row() {
+        assert_eq!(
+            split_purpose_tail("ls -la  purpose=统计今天各文件上传完成情况"),
+            (Some("ls -la"), Some("统计今天各文件上传完成情况"))
+        );
+    }
+
+    /// protects: the content rule — a lone purpose is the whole args and
+    /// stays inline. fails_when: the split over-fires and the call row goes
+    /// bare.
+    #[test]
+    fn a_purpose_alone_stays_inline() {
+        assert_eq!(
+            split_purpose_tail("purpose=统计今天各文件上传完成情况"),
+            (None, Some("统计今天各文件上传完成情况"))
+        );
+    }
+
+    /// protects: args without a purpose are untouched. fails_when: an arg is
+    /// eaten by the split.
+    #[test]
+    fn args_without_a_purpose_are_untouched() {
+        assert_eq!(split_purpose_tail("ls -la"), (Some("ls -la"), None));
+        assert_eq!(split_purpose_tail(""), (Some(""), None));
+    }
+
+    /// protects: the flatten contract's teeth — a value that merely mentions
+    /// `purpose=` with a single space stays args, while a purpose whose own
+    /// text mentions `purpose=` still splits at the separator. fails_when:
+    /// the split matches inside a value.
+    #[test]
+    fn only_the_double_space_separator_splits() {
+        assert_eq!(
+            split_purpose_tail("grep purpose=x a.rs"),
+            (Some("grep purpose=x a.rs"), None)
+        );
+        assert_eq!(
+            split_purpose_tail("ls -la  purpose=改 purpose= 显示"),
+            (Some("ls -la"), Some("改 purpose= 显示"))
+        );
     }
 }

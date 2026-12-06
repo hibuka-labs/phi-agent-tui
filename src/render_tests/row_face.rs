@@ -155,3 +155,78 @@ fn a_long_command_stays_one_row_and_keeps_both_ends() {
         "expansion never hides text:\n{text}"
     );
 }
+
+/// protects: the purpose is the call's WHY on its own grey caption row right
+/// under the call (2026-12-06 revision: it used to ride the row tail and
+/// fight the command for columns). fails_when: purpose shares the call row
+/// with the command, the caption lands anywhere but the row under the call,
+/// or the caption is not grey.
+#[test]
+fn purpose_rides_its_own_row_under_the_call() {
+    let mut app = App::new();
+    app.push_system("start");
+    app.handle_event(TuiEvent::Runtime(started(
+        "execute_command",
+        serde_json::json!({
+            "command": "grep -rn Pigear /Users | cut -c1-160",
+            "purpose": "定位后端上传三个命令的处理类",
+        }),
+    )));
+    let text = snapshot_text(&mut app, 100, 20);
+    let lines: Vec<&str> = text.lines().collect();
+    let i = lines
+        .iter()
+        .position(|l| l.contains("execute_command"))
+        .expect("call row missing");
+    assert!(
+        !lines[i].contains("purpose"),
+        "the call row keeps only the command: {}",
+        lines[i]
+    );
+    assert!(
+        i + 1 < lines.len() && lines[i + 1].contains("purpose=定位后端上传三个命令的处理类"),
+        "the caption is the row right under the call: {:?}",
+        &lines[i..lines.len().min(i + 2)]
+    );
+    let runs = snapshot_row_colors(&mut app, 100, 20, "purpose=");
+    assert_eq!(
+        name_run(&runs, "purpose="),
+        ratatui::style::Color::Gray,
+        "the caption is grey: {runs:?}"
+    );
+}
+
+/// protects: the content rule's render half — when the purpose is the row's
+/// only visible argument (payload tools: code_cell's cell code never inlines)
+/// it stays on the call row, so the call never renders as a bare title above
+/// a caption. fails_when: the split over-fires and drops a lone purpose under
+/// the row. why_new=the split's off-switch.
+#[test]
+fn a_purpose_alone_stays_on_the_call_row() {
+    let mut app = App::new();
+    app.push_system("start");
+    app.handle_event(TuiEvent::Runtime(started(
+        "code_cell",
+        serde_json::json!({
+            "cells": [{"purpose": "why the cell runs", "code": "print(1)"}],
+            "purpose": "统计今天各文件上传完成情况",
+        }),
+    )));
+    let text = snapshot_text(&mut app, 100, 20);
+    let lines: Vec<&str> = text.lines().collect();
+    let i = lines
+        .iter()
+        .position(|l| l.contains("code_cell"))
+        .expect("call row missing");
+    assert!(
+        lines[i].contains("purpose=统计今天各文件上传完成情况"),
+        "the lone purpose stays on the call row: {}",
+        lines[i]
+    );
+    if let Some(next) = lines.get(i + 1) {
+        assert!(
+            !next.contains("purpose="),
+            "no caption row under a lone purpose: {next}"
+        );
+    }
+}

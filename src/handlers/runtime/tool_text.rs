@@ -141,11 +141,13 @@ pub(super) fn build_tool_detail(
 /// same `/Users/…/projects/-Users-…/memory/` prefix repeated on every row.
 /// The full path is still in `session.log` and in the tool result.
 fn path_label(path: &str) -> String {
-    std::path::Path::new(path)
+    let name = std::path::Path::new(path)
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or(path)
-        .to_string()
+        .unwrap_or(path);
+    // Flatten: every row value is single-spaced so the `  ` separators stay
+    // unambiguous (the renderer splits the purpose tail on them).
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `(tool, key)` pairs whose schema default is `false` — a flag that only
@@ -300,36 +302,20 @@ fn args_label(
     let mut parts: Vec<String> = Vec::new();
     let mut remaining = budget;
 
-    // The purpose is the call's intent — the one part of the row that says
-    // WHY (C 域 §3.1). It gets its space reserved FIRST and rides the tail,
-    // so a long command can never squeeze it out (the request that started
-    // this: 「最后要显示出 purpose」). A purpose longer than its share is cut
-    // at the tail — it is a short phrase by contract, and a middle cut would
-    // turn it into fragments.
-    const PURPOSE_MAX_COLS: usize = 40;
+    // The purpose is the call's intent (C 域 §3.1) — the one part of the
+    // row that says WHY. Since the 2026-12-06 revision it no longer fights
+    // the command for row columns: the command gets the whole row, and the
+    // purpose rides a trailing `  purpose=` segment that the renderer moves
+    // onto its own grey row (or keeps inline when it is the row's only
+    // visible content — see `split_purpose_tail` in render/lines.rs). The
+    // cap is the caption's: a phrase, not a paragraph (the audit keeps 200
+    // chars; the contract is one line).
+    const PURPOSE_MAX_COLS: usize = 64;
     let purpose_text = obj
         .get("purpose")
         .and_then(serde_json::Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let mut purpose_part: Option<String> = None;
-    if let Some(purpose) = purpose_text {
-        // Keep the HEAD of the purpose (its head is the intent; its tail is
-        // filler) — `Elide::Head` cuts the end.
-        let shown = elide(purpose, PURPOSE_MAX_COLS, Elide::Head);
-        let part = format!("purpose={shown}");
-        let need = part.width() + 2; // the two-space separator
-        if need >= remaining {
-            // Too narrow for both: the intent wins the row.
-            let keep = remaining.saturating_sub("purpose=".width());
-            let shown = elide(purpose, keep, Elide::Head);
-            purpose_part = Some(format!("purpose={shown}"));
-            remaining = 0;
-        } else {
-            remaining -= need;
-            purpose_part = Some(part);
-        }
-    }
 
     // `command` leads, bare: it IS the call (every other knob decorates it),
     // and putting it first spends the row's columns on the payload instead of
@@ -403,11 +389,18 @@ fn args_label(
         }
     }
     let mut label = parts.join("  ");
-    if let Some(purpose) = purpose_part {
+    if let Some(purpose) = purpose_text {
+        // Flatten first: the `  `-separator split only works because no value
+        // contains a double space (see `split_purpose_tail`), and a multi-line
+        // purpose must not break the row's one-line text. Head kept, tail cut
+        // — the intent opens the phrase.
+        let flat = purpose.split_whitespace().collect::<Vec<_>>().join(" ");
+        let shown = elide(&flat, PURPOSE_MAX_COLS, Elide::Head);
         if !label.is_empty() {
             label.push_str("  ");
         }
-        label.push_str(&purpose);
+        label.push_str("purpose=");
+        label.push_str(&shown);
     }
     label
 }
@@ -861,13 +854,17 @@ mod invocation_intent_tests {
         )
     }
 
-    /// protects: the intent survives a long command — the command is cut in
-    /// the MIDDLE (its tail carries meaning) and the purpose always rides the
-    /// tail of the row. fails_when: a long command squeezes the purpose out,
-    /// or the command loses its tail. why_new=the reserve (the request that
-    /// started this: 「中间截断，最后要显示出 purpose」).
+    fn label_for(tool: &str, args: serde_json::Value, budget: usize) -> String {
+        args_label(tool, &args, budget, std::path::Path::new("/tmp"))
+    }
+
+    /// protects: the command gets the whole row budget — the purpose no
+    /// longer reserves its share first (2026-12-06 revision: purpose moved
+    /// to its own grey row, and the old reserve starved the command).
+    /// fails_when: the command is middle-cut while the row had room for it
+    /// whole. why_new=the reserve is gone.
     #[test]
-    fn a_long_command_keeps_both_its_tail_and_the_purpose() {
+    fn the_command_gets_the_whole_row_budget() {
         let out = label(
             json!({
                 "command": "cargo test --all-features --workspace --all-targets 2>&1 | tail -15",
@@ -875,46 +872,81 @@ mod invocation_intent_tests {
             }),
             72,
         );
-        assert!(out.contains("..."), "the command must be cut: {out}");
-        assert!(out.contains("tail -15"), "the tail must survive: {out}");
-        assert!(out.contains("purpose="), "the intent must survive: {out}");
-        assert!(
-            out.trim_end().ends_with("再次运行测试确认全绿"),
-            "the purpose must ride the tail: {out}"
+        let (cmd, _) = out
+            .split_once("  purpose=")
+            .expect("purpose rides the tail");
+        assert_eq!(
+            cmd,
+            "cargo test --all-features --workspace --all-targets 2>&1 | tail -15"
         );
     }
 
-    /// protects: a narrow row gives the intent priority — the purpose wins
-    /// the row when both cannot fit, because it is the only part that says
-    /// why. fails_when: the row shows a cut command and no purpose.
+    /// protects: a command wider than its row is cut in the MIDDLE (the tail
+    /// carries the verdict) and the purpose still survives as the tail
+    /// segment the renderer moves under the call. fails_when: the cut drops
+    /// the tail, or the purpose is squeezed out.
     #[test]
-    fn a_narrow_row_gives_the_purpose_priority() {
+    fn a_wider_command_keeps_its_tail_and_the_purpose() {
         let out = label(
             json!({
-                "command": "cargo test --all-features --workspace 2>&1 | tail -15",
-                "purpose": "确认全绿",
+                "command": "cargo test --all-features --workspace --all-targets 2>&1 | tail -15",
+                "purpose": "再次运行测试确认全绿",
             }),
-            26,
+            40,
         );
-        assert!(out.contains("purpose="), "{out}");
-        assert!(out.contains("确认全绿"), "{out}");
+        assert!(out.contains("..."), "the command must be cut: {out}");
+        assert!(
+            out.contains("tail -15"),
+            "the verdict tail must survive: {out}"
+        );
+        assert!(
+            out.trim_end().ends_with("purpose=再次运行测试确认全绿"),
+            "the purpose must survive: {out}"
+        );
     }
 
-    /// protects: a purpose longer than its share is cut at the tail, never
-    /// in the middle — it is a short phrase by contract, and a middle cut
-    /// would leave fragments. fails_when: a long purpose loses its head or
-    /// its middle. why_new=the cap.
+    /// protects: the caption cap — 64 cols (32 CJK chars) is a full intent
+    /// phrase, and past it the tail is cut (head kept: the intent opens the
+    /// phrase). fails_when: a phrase at the cap is cut, or an over-long one
+    /// loses its head. why_new=the cap moved 40 -> 64 with the row move.
     #[test]
-    fn an_over_long_purpose_is_cut_at_its_tail() {
-        let long = "再次运行测试确认全绿并且顺便看看有没有新的失败用例需要跟进处理";
+    fn the_purpose_caption_cap_is_64_cols() {
+        let fits = "目的".repeat(16); // 32 CJK chars = 64 cols exactly
+        let out = label(json!({"command": "cargo test", "purpose": &fits}), 120);
+        assert!(
+            out.trim_end().ends_with(&format!("purpose={fits}")),
+            "a phrase at the cap stays whole: {out}"
+        );
+
+        let long = "目的".repeat(40); // 80 cols
         let out = label(json!({"command": "cargo test", "purpose": long}), 120);
-        assert!(out.contains("purpose=再次运行测试确认全绿"), "{out}");
-        assert!(!out.contains("需要跟进处理"), "the tail must be cut: {out}");
+        assert!(
+            out.trim_end()
+                .ends_with(&format!("purpose={}...", "目的".repeat(15))),
+            "head kept, tail cut: {out}"
+        );
     }
 
-    /// protects: a call without a purpose keeps the old shape — the reserve
-    /// is invisible when there is no intent to show. fails_when: an empty
-    /// `purpose=` shows up. why_new=the reserve.
+    /// protects: the content rule's commit half — a purpose that is the
+    /// row's only visible argument (payload tools: code_cell's cell code
+    /// never inlines) is the whole label, which is the renderer's signal to
+    /// keep it on the call row. fails_when: the lone purpose picks up
+    /// padding or a trailing separator.
+    #[test]
+    fn a_purpose_alone_is_the_whole_label() {
+        let out = label_for(
+            "code_cell",
+            json!({
+                "cells": [{"purpose": "why the cell runs", "code": "print(1)"}],
+                "purpose": "统计今天各文件上传完成情况",
+            }),
+            80,
+        );
+        assert_eq!(out, "purpose=统计今天各文件上传完成情况");
+    }
+
+    /// protects: a call without a purpose keeps the old shape — nothing to
+    /// show shows nothing. fails_when: an empty `purpose=` shows up.
     #[test]
     fn a_call_without_a_purpose_is_unchanged() {
         let out = label(json!({"command": "cargo test --all"}), 60);
