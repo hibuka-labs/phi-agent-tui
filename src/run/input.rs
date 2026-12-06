@@ -63,6 +63,10 @@ pub(super) async fn drain_input(
     // Pre-scan the batch for wheel activity BEFORE the first key dispatch:
     // this is what makes companion-arrow suppression order-independent.
     app.note_input_batch(&batch);
+    // Composed-text heal (see `batch_commits_composed_text`): a marked-text
+    // withdrawal may already have clobbered the composer band, so remember
+    // the trigger now and run the repair after the batch is dispatched.
+    let heals_marked_text = batch_commits_composed_text(&batch);
     for event in batch {
         match event {
             Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
@@ -508,6 +512,21 @@ pub(super) async fn drain_input(
             _ => {}
         }
     }
+    // Composed-text heal: macOS Terminal.app draws the IME preedit (marked
+    // text) at the hardware cursor — the composer caret — and repaints those
+    // cells itself when the composition is committed or cancelled. That
+    // repaint is Terminal.app's, not the diff renderer's: whatever it leaves
+    // behind (a blanked prompt row, a stale composite) is invisible to
+    // `terminal.draw` because both buffers agree, so it survives every later
+    // frame until a cache-invalidating full repaint — the Ctrl+L escape hatch
+    // the user had to press by hand. The commit is the one moment the app can
+    // see a composition boundary (non-ASCII chars landing in one batch), so
+    // run the same repair there and close the gap mid-turn.
+    if heals_marked_text {
+        tracing::info!("composed input: forced full repaint (heal marked-text residue)");
+        terminal.clear()?;
+        *dirty = true;
+    }
     // Edge auto-scroll: a left-drag pinned to the output pane's top/bottom
     // edge keeps scrolling one row per tick even when no further mouse
     // events arrive (the whole point — the pointer stops, the content does
@@ -536,6 +555,32 @@ pub(super) async fn drain_input(
     }
 
     Ok((crossterm_count, event_types))
+}
+
+/// Does this batch land composed (IME) text — the commit or cancel of a
+/// marked-text composition?
+///
+/// A composition is invisible to crossterm while it runs: the pinyin preedit
+/// never reaches the app (macOS Terminal.app paints it at the hardware
+/// cursor), and only the committed characters arrive as `KeyCode::Char` key
+/// events. So the batch that carries those chars — or one that carries an
+/// `Esc` (the key that cancels a composition instead of committing it) — is
+/// the first moment the app can see a composition boundary, and therefore the
+/// right moment to run the marked-text repair below. CJK is `!is_ascii()`;
+/// a plain-ASCII keystroke is not a composition boundary and must not repaint
+/// (the whole screen, once per key, would be wasteful).
+fn batch_commits_composed_text(batch: &[Event]) -> bool {
+    batch.iter().any(|ev| match ev {
+        Event::Key(key) => match key.kind {
+            KeyEventKind::Press | KeyEventKind::Repeat => match key.code {
+                crossterm::event::KeyCode::Char(c) => !c.is_ascii(),
+                crossterm::event::KeyCode::Esc => true,
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    })
 }
 
 /// The mid-turn command lane: a `mid_turn` command typed while a turn is
@@ -605,6 +650,7 @@ fn try_mid_turn_command(
 mod tests {
     use super::*;
     use crate::shell::CommandAction;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton};
 
     fn spec(name: &str, mid_turn: bool, action: CommandAction) -> CommandSpec {
         CommandSpec {
@@ -706,5 +752,51 @@ mod tests {
             matches!(&ev, TuiEvent::SystemLine(s) if s == "/model declined the input"),
             "got {ev:?}"
         );
+    }
+
+    /// protects: a composed (IME) commit or cancel requests the marked-text
+    // repair — the batch that lands CJK chars, or one carrying Esc, is the
+    // only visible edge of a Terminal.app composition. fails_when: a CJK or
+    // Esc batch does not flag the heal, leaving the composer band stale until
+    // the user presses Ctrl+L. no_claim: the heal timing beyond the batch.
+    #[test]
+    fn a_composed_commit_requests_the_marked_text_heal() {
+        let cjk = Event::Key(KeyEvent::new(KeyCode::Char('好'), KeyModifiers::NONE));
+        assert!(batch_commits_composed_text(&[cjk]), "CJK commit heals");
+        let esc = Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(
+            batch_commits_composed_text(&[esc]),
+            "Esc cancels a composition"
+        );
+    }
+
+    /// Negative probe: ordinary typing must NOT repaint the whole screen —
+    /// an ASCII keystroke is not a composition boundary. Fails when the heal
+    /// fires per keystroke (a full repaint per typed letter) or on release
+    /// events and mouse traffic that never end a composition.
+    #[test]
+    fn plain_typing_does_not_request_the_marked_text_heal() {
+        let a = Event::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+        let b = Event::Key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE));
+        let enter = Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(!batch_commits_composed_text(&[]), "empty batch");
+        assert!(!batch_commits_composed_text(&[a]), "ASCII char");
+        assert!(!batch_commits_composed_text(&[b, enter]), "ASCII + Enter");
+        let release = Event::Key(KeyEvent::new(KeyCode::Char('好'), KeyModifiers::NONE));
+        let mut release = release;
+        if let Event::Key(k) = &mut release {
+            k.kind = KeyEventKind::Release;
+        }
+        assert!(
+            !batch_commits_composed_text(&[release]),
+            "a release is not a commit"
+        );
+        let mouse = Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(!batch_commits_composed_text(&[mouse]), "mouse traffic");
     }
 }
