@@ -123,6 +123,23 @@ impl App {
                     self.selection_state.anchor(Some(p));
                 }
                 self.selection_state.extend(self.press_point(x, y));
+                if let Some(sel) = self.selection_state.selection {
+                    tracing::debug!(
+                        x,
+                        y,
+                        anchor_row = sel.anchor.row,
+                        anchor_col = sel.anchor.col,
+                        head_row = sel.head.row,
+                        head_col = sel.head.col,
+                        anchor_text = %self
+                            .row_plain_text(sel.anchor.row)
+                            .unwrap_or("")
+                            .chars()
+                            .take(24)
+                            .collect::<String>(),
+                        "drag extend"
+                    );
+                }
                 None
             }
             Up(MouseButton::Left) => {
@@ -364,6 +381,30 @@ impl App {
             .clone()
             .unwrap_or_else(|| self.viewport.window_range(total, ah as usize));
         let visual_idx = window.start + row;
+        let at = |i: usize| -> String {
+            self.visual_map
+                .texts()
+                .get(i)
+                .map(|s| s.chars().take(24).collect())
+                .unwrap_or_default()
+        };
+        // The paint's view of the same index: the cache-backed row the
+        // materialize loop would show here (tail rows are map==paint by
+        // construction, so only the head needs the comparison).
+        let paint_text = {
+            let chrome = self.render_state.head_chrome.len();
+            if visual_idx >= chrome {
+                let (ln, off) = self.render_state.cache.locate(visual_idx - chrome);
+                self.render_state
+                    .cache
+                    .rows_at(ln)
+                    .and_then(|rows| rows.get(off))
+                    .map(|r| r.text.chars().take(24).collect::<String>())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
+        };
         tracing::debug!(
             x,
             y,
@@ -375,6 +416,17 @@ impl App {
             visual_idx,
             out_idx = ?self.visual_map.output_at(visual_idx),
             mapping_len = self.visual_map.len(),
+            cache_total = self.render_state.cache.total_rows(),
+            head_chrome = self.render_state.head_chrome.len(),
+            row_text = %self.row_plain_text(visual_idx).unwrap_or("").chars().take(40).collect::<String>(),
+            paint_text = %paint_text,
+            ring = %format!(
+                "-2:{:?}|-1:{:?}|+1:{:?}|+2:{:?}",
+                at(visual_idx.saturating_sub(2)),
+                at(visual_idx.saturating_sub(1)),
+                at(visual_idx + 1),
+                at(visual_idx + 2)
+            ),
             "line_index_at"
         );
         if visual_idx < window.end && self.visual_map.output_at(visual_idx).is_some() {
@@ -407,7 +459,33 @@ impl App {
             .iter()
             .map(|l| l.text.as_str())
             .collect();
-        self.selection_state.text(&fallback, &self.visual_map)
+        let text = self.selection_state.text(&fallback, &self.visual_map);
+        // Forensics probe (2026-12-08 row-shift): log the selection's resolved
+        // rows against the map texts so a copy can be audited end-to-end.
+        if let Some((lo, hi)) = self
+            .selection_state
+            .range(self.visual_map.len().max(self.transcript.len()))
+        {
+            let at = |i: usize| -> String {
+                self.visual_map
+                    .texts()
+                    .get(i)
+                    .map(|s| s.chars().take(40).collect())
+                    .unwrap_or_default()
+            };
+            tracing::debug!(
+                lo_row = lo.row,
+                lo_col = lo.col,
+                hi_row = hi.row,
+                hi_col = hi.col,
+                lo_text = %at(lo.row),
+                hi_text = %at(hi.row),
+                copied = %text.chars().take(40).collect::<String>(),
+                map_len = self.visual_map.len(),
+                "selection_text audit"
+            );
+        }
+        text
     }
 
     /// Clear the active transcript selection.

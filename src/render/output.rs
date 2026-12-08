@@ -218,9 +218,19 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let rev = app.transcript.rev();
     {
+        // The map's rows past `map_head_rows` are last frame's tail chrome
+        // (streaming prose, panel placeholders). Drop them before the head
+        // is built: `append_head` pushes the new lines' rows at the map's
+        // end, and the truncate seam below would otherwise keep the stale
+        // tail rows and cut the real ones — the map then runs rows ahead of
+        // the cache the screen paints and copy returns the next row's text
+        // (20261209_b9d8df63). The anchor above was captured pre-truncate,
+        // against the map the screen showed.
+        app.visual_map.truncate(app.render_state.map_head_rows);
         let state = &mut app.render_state;
         let stale_view = is_sub_agent || state.view_key != Some(view_key);
-        let stale_rev = state.built_rev != rev || state.built_len != transcript.len();
+        let stale_rev =
+            state.built_rev != rev || state.built_len != transcript.len() || state.map_stale;
         if stale_view {
             // Cold: view inputs changed (or a child's unkeyed Vec). Every
             // cached row is tinted/flowed by the old inputs — drop them all.
@@ -284,12 +294,37 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
         state.view_key = if is_sub_agent { None } else { Some(view_key) };
         state.built_rev = rev;
         state.built_len = transcript.len();
+        state.map_stale = false;
+        // The map's ACTUAL head rows (tail chrome dropped above): comparing
+        // this against the cache's totals below is a real invariant — a
+        // build that pushed a different number of rows than the cache holds
+        // is caught before any press or copy can read the mismatch.
+        state.map_head_rows = app.visual_map.len();
     }
 
     // The map's tail region is per-frame chrome — drop last frame's and
     // rebuild it. The committed head above stands.
     let head_chrome_rows = app.render_state.head_chrome.len();
     let committed_rows = head_chrome_rows + app.render_state.cache.total_rows();
+    // The truncate seam must land exactly at the map's head end. If the
+    // cache's rows moved without a map build (a tail-era rendering surviving
+    // into a committed cache), the stale rows would sit where the copy reads
+    // and the screen shows something else (2026-12-08 row-shift). Rebuild.
+    if app.render_state.map_head_rows != committed_rows {
+        tracing::warn!(
+            map_head = app.render_state.map_head_rows,
+            committed_rows,
+            "map head out of step with cache; rebuilding head"
+        );
+        rebuild_head(
+            &mut app.visual_map,
+            &mut app.render_state,
+            transcript,
+            &ctx,
+            held_row,
+        );
+        app.render_state.map_head_rows = app.visual_map.len();
+    }
     app.visual_map.truncate(committed_rows);
     let mut tail_lines: Vec<Line> = Vec::new();
 
@@ -426,6 +461,22 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                 );
                 let rows = line_rows(&transcript[ln], &layout, &ctx);
                 app.render_state.row_renders += 1;
+                // Invariant (design §5): a re-fill reproduces the recorded
+                // row count — the map's numbering is 1:1 with the cache. A
+                // differing count re-slices the prefix under the map (the
+                // copy reads the map's texts, the screen shows the cache's
+                // rows), so flag it and let the next frame rebuild the head.
+                if let Some(recorded) = app.render_state.cache.line_row_count(ln)
+                    && recorded != rows.len()
+                {
+                    tracing::warn!(
+                        line = ln,
+                        recorded,
+                        rerendered = rows.len(),
+                        "cache re-fill changed a line's row count; marking map stale"
+                    );
+                    app.render_state.map_stale = true;
+                }
                 app.render_state.cache.set_rows(ln, rows);
             }
             app.render_state.cache.touch(ln);

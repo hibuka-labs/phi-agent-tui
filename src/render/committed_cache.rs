@@ -42,6 +42,16 @@ pub(crate) struct RenderState {
     pub built_rev: u64,
     /// Transcript length the head reflects.
     pub built_len: usize,
+    /// A cache re-fill changed a line's row count outside a map build — the
+    /// map's numbering no longer matches the cache, so the next frame must
+    /// rebuild the head (2026-12-08 selection row-shift).
+    pub map_stale: bool,
+    /// Row count of the visual map's committed head after its build (tail
+    /// chrome excluded). It is where the next frame drops the tail before
+    /// building, and what the map-vs-cache guard compares: when it stops
+    /// matching the cache's totals, the truncate seam would keep stale
+    /// tail-era rows in the map — rebuild instead (20261209_b9d8df63).
+    pub map_head_rows: usize,
     /// Chrome rows that stand BEFORE the cached head (the focused child
     /// view's "task started" anchor). They shift `locate` by their count.
     pub head_chrome: Vec<CachedRow>,
@@ -77,6 +87,8 @@ impl RenderState {
             view_key: None,
             built_rev: 0,
             built_len: 0,
+            map_stale: false,
+            map_head_rows: 0,
             head_chrome: Vec::new(),
             cache: RowCache::with_budget(CACHE_BUDGET_ROWS),
             opens: Vec::new(),
