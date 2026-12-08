@@ -548,7 +548,13 @@ pub(super) fn rewritten_shell_invocation(
         serde_json::Value::String(rewritten.to_string()),
     );
     let args_json = serde_json::to_string(&args).ok()?;
-    let body = tool_invocation_text("execute_command", &args_json, prefix, max_cols, workspace_root);
+    let body = tool_invocation_text(
+        "execute_command",
+        &args_json,
+        prefix,
+        max_cols,
+        workspace_root,
+    );
     let detail = build_tool_detail("execute_command", &args_json, &body);
     Some((format!("* {body}"), detail))
 }
@@ -1090,13 +1096,15 @@ mod rtk_note_tests {
     /// `command` is treated as a rewriteable call.
     #[test]
     fn a_payload_without_a_command_is_not_redrawn() {
-        assert!(rewritten_shell_invocation(
-            r#"{"path":"/a/b"}"#,
-            "rtk ls",
-            "",
-            80,
-            std::path::Path::new("/tmp"),
-        )
-        .is_none());
+        assert!(
+            rewritten_shell_invocation(
+                r#"{"path":"/a/b"}"#,
+                "rtk ls",
+                "",
+                80,
+                std::path::Path::new("/tmp"),
+            )
+            .is_none()
+        );
     }
 }
