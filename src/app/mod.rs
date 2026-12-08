@@ -540,6 +540,14 @@ pub struct App {
     /// Output pane rect `(x, y, w, h)` in cells, refreshed each draw so mouse
     /// events can be hit-tested against the transcript.
     pub(crate) output_area: Option<(u16, u16, u16, u16)>,
+    /// The visible row window `(start, end)` of the LAST PAINTED frame. Mouse
+    /// coordinates describe the screen the user acted on, so hit-testing reads
+    /// this window — not the live viewport: a wheel tick coalesced into the
+    /// same input batch as the press moves the viewport before the redraw, and
+    /// testing against it anchors one row below the clicked text (session
+    /// 20261207_f6bb43d3). `None` before the first render falls back to the
+    /// viewport (tests, pre-render events).
+    pub(crate) painted_window: Option<std::ops::Range<usize>>,
     /// Visual-row map for the current frame (visual row -> output index +
     /// plain-text twin), kept by `render_output` across frames (committed
     /// head stands; the per-frame tail re-appends). Feeds mouse hit-testing
@@ -736,6 +744,7 @@ impl App {
             tool_display: crate::display::ToolDisplay::default(),
             audit_view: false,
             output_area: None,
+            painted_window: None,
             visual_map: VisualMap::new(),
             render_state: crate::render::RenderState::new(),
             stream: StreamState::new(DEFAULT_WRAP_WIDTH),

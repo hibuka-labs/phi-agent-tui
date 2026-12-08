@@ -13,6 +13,8 @@ mod pick_popup;
 mod picker_theme;
 mod plan_follow;
 mod process_rows_view;
+mod repro_copy;
+mod repro_copy2;
 mod row_face;
 mod selection_hit;
 mod selection_paint;

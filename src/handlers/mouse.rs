@@ -243,7 +243,10 @@ impl App {
             return None;
         }
         let height = (ah as usize).max(1);
-        let window = self.viewport.window_range(total, height);
+        let window = self
+            .painted_window
+            .clone()
+            .unwrap_or_else(|| self.viewport.window_range(total, height));
         let end_of = |row: usize| {
             let text = self.row_plain_text(row).unwrap_or("");
             CharPoint {
@@ -352,7 +355,14 @@ impl App {
         }
 
         let total = self.viewport.rendered_total;
-        let window = self.viewport.window_range(total, ah as usize);
+        // The press's coordinates describe the last PAINTED frame: a wheel
+        // tick coalesced into this batch moved the viewport but the screen
+        // has not caught up — testing the live window would anchor one row
+        // below the clicked text.
+        let window = self
+            .painted_window
+            .clone()
+            .unwrap_or_else(|| self.viewport.window_range(total, ah as usize));
         let visual_idx = window.start + row;
         tracing::debug!(
             x,

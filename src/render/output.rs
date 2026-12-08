@@ -385,6 +385,11 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
         app.viewport.pin_tail();
     }
     let window = app.viewport.window_range(total, height);
+    // Hit-test seam: mouse coordinates describe THIS frame — the one about
+    // to be painted. A viewport move that has not been drawn yet (a wheel
+    // tick coalesced into the press's input batch) must not shift what a
+    // press selects.
+    app.painted_window = Some(window.clone());
 
     // The panel's screen rect = where its placeholder rows land in the window.
     let panel_rect = if panel.is_some()

@@ -254,6 +254,77 @@ fn press_below_the_pane_and_drag_up_selects_the_conclusion() {
     );
 }
 
+/// protects: a wheel tick that coalesces into the same input batch as the
+/// press cannot shift what the press selects — the tick has not been drawn
+/// yet, so the press's coordinates still describe the PREVIOUS frame
+/// (session 20261207_f6bb43d3: selecting "质量门禁" copied "单文件不", the
+/// next bullet at the same columns). fails_when: the hit test reads the
+/// already-scrolled viewport and anchors one row below the clicked text —
+/// the "拷出来是下一行的内容" incident class. no_claim: which rows the
+/// viewport lands on once the batch's draw runs.
+#[test]
+fn wheel_tick_in_the_press_batch_does_not_shift_the_selection() {
+    let backend = TestBackend::new(120, 30);
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new();
+    for i in 0..40 {
+        push_line(&mut app, &format!("filler line {i}"));
+    }
+    push_line(&mut app, "5. 工程纪律");
+    push_line(
+        &mut app,
+        "- 质量门禁：`cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`，CI 同口径。",
+    );
+    push_line(
+        &mut app,
+        "- **单文件不超过 1000 行**（含测试），按职责拆分，不按数字硬切。",
+    );
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    // The reader sits one row up from the tail (a wheel tick landed just
+    // before the press) — a scroll_down has exactly one row of travel.
+    assert!(
+        app.scroll_wheel_up(),
+        "history view: one row of scroll travel"
+    );
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+    let buf = terminal.backend().buffer().clone();
+    let (y, x) = row_of(&buf, 120, "质量门禁").expect("phrase on screen");
+
+    // ONE input batch, no draw in between — how drain_input dispatches: the
+    // inertial tail's last tick queues up with the press and the drag.
+    assert!(
+        app.scroll_wheel_down(),
+        "the coalesced tick has room to move"
+    );
+    app.handle_mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        x as u16,
+        y as u16,
+        120,
+        30,
+    );
+    app.handle_mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        (x + 7) as u16,
+        y as u16,
+        120,
+        30,
+    );
+    app.handle_mouse(
+        MouseEventKind::Up(MouseButton::Left),
+        x as u16,
+        y as u16,
+        120,
+        30,
+    );
+    assert_eq!(
+        app.selection_text(),
+        "质量门禁",
+        "a coalesced wheel tick must not move the press off the clicked text"
+    );
+}
+
 /// protects: an in-flight answer is selectable as it streams — the conclusion
 /// is the newest text, the exact moment the user reaches for it — and a copy
 /// spanning a soft wrap rejoins without a fabricated break. fails_when: the
