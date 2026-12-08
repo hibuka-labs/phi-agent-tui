@@ -580,6 +580,13 @@ pub struct App {
     /// `RuntimeEvent::ActionDraft` and `draft_status_text`. Cleared when the
     /// calls materialize (root `ActionStarted`) or the turn settles.
     pub(crate) tool_drafts: HashMap<usize, (String, usize)>,
+    /// `(agent_id, args_json)` for `execute_command` calls awaiting their
+    /// result, so the invocation row can be redrawn with the rtk-rewritten
+    /// command once the result reports the swap — the rewrite rides the
+    /// result, not the call, so the row cannot know it at `ActionStarted`.
+    /// FIFO per agent: the same first-started-wins pairing `settle_tool_call`
+    /// uses, since no call id travels on the events.
+    pub(crate) pending_shell_calls: Vec<(String, String)>,
     /// Transient status-bar notice (e.g. "📋 copied …"), cleared on the next key.
     pub(crate) notice: Option<String>,
     /// Persistent upgrade hint (e.g. "⬆ phimint 0.2.0 available - run: brew
@@ -751,6 +758,7 @@ impl App {
             child_streams: BTreeMap::new(),
             live_progress: None,
             tool_drafts: HashMap::new(),
+            pending_shell_calls: Vec::new(),
             notice: None,
             upgrade_hint: None,
             panel_status: None,

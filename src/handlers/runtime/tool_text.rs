@@ -493,6 +493,66 @@ pub(super) fn tool_invocation_text(
     }
 }
 
+/// The rewrite announcement a shell result carries as its last line:
+/// `[rtk] {original} -> {rewritten}`. `phimint`'s shell policy appends it as
+/// one extra text content (`after_call_hint`), so it is always the result's
+/// tail.
+const RTK_NOTE_PREFIX: &str = "[rtk] ";
+
+/// Move a shell result's trailing rtk announcement out of the result body.
+///
+/// The note records a rewrite — the command that ran was the one `rtk`
+/// produced — a fact about the *call*, not part of the command's answer, so it
+/// belongs on the invocation row instead of buried at the end of the fold. The
+/// note's original side is the call's own command (this is the same call whose
+/// args `args_json` holds), so anchoring on it splits the pair deterministically
+/// even when a command itself contains ` -> `. Returns the rewritten command and
+/// the body with the note dropped, or `None` when the tail is not a note for
+/// this call (no rewrite happened).
+pub(super) fn strip_rtk_note(summary: &str, args_json: &str) -> Option<(String, String)> {
+    let args: serde_json::Value = serde_json::from_str(args_json).ok()?;
+    let original = args.get("command").and_then(serde_json::Value::as_str)?;
+    let (body, last) = summary.rsplit_once('\n').unwrap_or(("", summary));
+    let rewritten = last
+        .strip_prefix(RTK_NOTE_PREFIX)?
+        .strip_prefix(original)?
+        .strip_prefix(" -> ")?
+        .trim();
+    if rewritten.is_empty() {
+        return None;
+    }
+    Some((rewritten.to_string(), body.to_string()))
+}
+
+/// Redraw an `execute_command` invocation row for the command rtk actually ran.
+///
+/// Same projection as `ActionStarted` (`tool_invocation_text` +
+/// `build_tool_detail`), with `command` replaced by the rewritten form, so the
+/// row reads `* execute_command  rtk …`. Returns the row text and the block to
+/// re-attach, or `None` when `args_json` is not a shell call carrying a
+/// `command` — nothing to swap.
+pub(super) fn rewritten_shell_invocation(
+    args_json: &str,
+    rewritten: &str,
+    prefix: &str,
+    max_cols: usize,
+    workspace_root: &std::path::Path,
+) -> Option<(String, Option<LineDetail>)> {
+    let mut args: serde_json::Value = serde_json::from_str(args_json).ok()?;
+    let obj = args.as_object_mut()?;
+    if !obj.contains_key("command") {
+        return None;
+    }
+    obj.insert(
+        "command".to_string(),
+        serde_json::Value::String(rewritten.to_string()),
+    );
+    let args_json = serde_json::to_string(&args).ok()?;
+    let body = tool_invocation_text("execute_command", &args_json, prefix, max_cols, workspace_root);
+    let detail = build_tool_detail("execute_command", &args_json, &body);
+    Some((format!("* {body}"), detail))
+}
+
 /// Budget for the task gist on a `spawn_agent` invocation line, and for the
 /// outcome message on its result line.
 ///
@@ -953,5 +1013,90 @@ mod invocation_intent_tests {
         let out = label(json!({"command": "cargo test --all"}), 60);
         assert!(!out.contains("purpose"), "{out}");
         assert!(out.starts_with("cargo test"), "{out}");
+    }
+}
+
+#[cfg(test)]
+mod rtk_note_tests {
+    use super::{rewritten_shell_invocation, strip_rtk_note};
+
+    /// protects: the trailing `[rtk] original -> rewritten` note is split off
+    /// the result body. fails_when: the note survives in the body, or the
+    /// rewritten side is wrong.
+    #[test]
+    fn a_trailing_note_is_split_off() {
+        let (rewritten, body) = strip_rtk_note(
+            "out\n[rtk] cat log.txt -> rtk read log.txt",
+            r#"{"command":"cat log.txt"}"#,
+        )
+        .expect("note");
+        assert_eq!(rewritten, "rtk read log.txt");
+        assert_eq!(body, "out");
+    }
+
+    /// protects: the split anchors on the call's own command, so an original
+    /// containing ` -> ` (which `rtk` does not prefix-copy — `cat` became
+    /// `read`) is not mis-split. fails_when: a naive left/right arrow scan.
+    #[test]
+    fn an_arrow_in_the_original_does_not_confuse_the_split() {
+        let (rewritten, _) = strip_rtk_note(
+            "body\n[rtk] echo a -> b -> rtk echo a -> b",
+            r#"{"command":"echo a -> b"}"#,
+        )
+        .expect("note");
+        assert_eq!(rewritten, "rtk echo a -> b");
+    }
+
+    /// protects: a note that is the whole result leaves an empty body.
+    #[test]
+    fn a_lone_note_leaves_an_empty_body() {
+        let (rewritten, body) = strip_rtk_note(
+            "[rtk] cat log.txt -> rtk read log.txt",
+            r#"{"command":"cat log.txt"}"#,
+        )
+        .expect("note");
+        assert_eq!(rewritten, "rtk read log.txt");
+        assert_eq!(body, "");
+    }
+
+    /// protects: a result with no note is untouched — the common case where
+    /// rtk did not rewrite. fails_when: ordinary output is mistaken for a note.
+    #[test]
+    fn a_plain_result_has_no_note() {
+        let args = r#"{"command":"cat log.txt"}"#;
+        assert!(strip_rtk_note("just some output\nmore output", args).is_none());
+        assert!(strip_rtk_note("[rtk] no arrow here", args).is_none());
+        // A note for a different command (not this call's) is not taken.
+        assert!(strip_rtk_note("[rtk] other cmd -> rtk other cmd", args).is_none());
+    }
+
+    /// protects: the invocation row is redrawn from the rewritten command,
+    /// keeping the `* execute_command  …` shape the call start produced.
+    /// fails_when: the row keeps the original command or loses the tool name.
+    #[test]
+    fn the_row_shows_the_rewritten_command() {
+        let (text, _detail) = rewritten_shell_invocation(
+            r#"{"command":"cat log.txt"}"#,
+            "rtk read log.txt",
+            "", // root agent: `agent_prefix(None)`
+            80,
+            std::path::Path::new("/tmp"),
+        )
+        .expect("redrawn");
+        assert_eq!(text, "* execute_command  rtk read log.txt");
+    }
+
+    /// protects: a non-shell payload is not redrawn. fails_when: a missing
+    /// `command` is treated as a rewriteable call.
+    #[test]
+    fn a_payload_without_a_command_is_not_redrawn() {
+        assert!(rewritten_shell_invocation(
+            r#"{"path":"/a/b"}"#,
+            "rtk ls",
+            "",
+            80,
+            std::path::Path::new("/tmp"),
+        )
+        .is_none());
     }
 }

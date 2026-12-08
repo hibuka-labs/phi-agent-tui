@@ -14,7 +14,8 @@ mod tool_text;
 pub(crate) use tool_text::agent_prefix;
 use tool_text::{
     bg_start_result_label, build_tool_detail, conclusion_label, notice_line, result_head_label,
-    settle_tool_call, spawn_result_label, tool_invocation_text,
+    rewritten_shell_invocation, settle_tool_call, spawn_result_label, strip_rtk_note,
+    tool_invocation_text,
 };
 
 use std::time::Instant;
@@ -26,6 +27,14 @@ use phi_tui::wrap::{one_line, wrap};
 
 use crate::app::{AgentStatus, App, Phase, SubAgentStatus, ToolEvent};
 use crate::theme::ShellToken;
+
+/// Take the oldest pending `execute_command` for `key` — the call this result
+/// settles. FIFO per agent, matching `settle_tool_call`'s first-started-wins
+/// pairing (no call id travels on the events).
+fn take_pending_shell_call(pending: &mut Vec<(String, String)>, key: &str) -> Option<String> {
+    let i = pending.iter().position(|(k, _)| k == key)?;
+    Some(pending.remove(i).1)
+}
 
 impl App {
     /// Reflect streaming activity in the status strip — root events only.
@@ -164,6 +173,16 @@ impl App {
                 // its invocation line (raw JSON args) and result line are noise —
                 // suppress them. Its status transition is still applied.
                 if tool_name != "update_plan" {
+                    // Retain the call's args so its row can be redrawn with the
+                    // rtk-rewritten command when the result lands (see the
+                    // `ActionFinished` arm): the rewrite is reported on the
+                    // result, not the call, so the row cannot know it yet.
+                    if tool_name == "execute_command" {
+                        self.pending_shell_calls.push((
+                            agent_id.as_deref().unwrap_or_default().to_string(),
+                            args_json.clone(),
+                        ));
+                    }
                     // For payload tools, attach the structured block (edit diff /
                     // written content / spawn brief) the ladder expands below
                     // this line. `body` goes first: the command fold needs to
@@ -214,7 +233,7 @@ impl App {
             }
             RuntimeEvent::ActionFinished {
                 tool_name,
-                summary,
+                mut summary,
                 denied,
                 agent_id,
                 details,
@@ -244,10 +263,10 @@ impl App {
                     ToolState::Done
                 };
                 let is_child = matches!(agent_id.as_deref(), Some(id) if !id.is_empty());
-                let same_block = if is_child {
+                let (same_block, settled_idx) = if is_child {
                     let id = agent_id.as_deref().unwrap_or_default().to_string();
                     let output = self.sub_agent_transcripts.entry(id).or_default();
-                    settle_tool_call(output, settled, details.as_ref(), &tool_name).0
+                    settle_tool_call(output, settled, details.as_ref(), &tool_name)
                 } else {
                     let (same_block, settled_idx) = settle_tool_call(
                         &mut self.transcript.output,
@@ -262,8 +281,55 @@ impl App {
                     } else {
                         self.transcript.mark_mutated();
                     }
-                    same_block
+                    (same_block, settled_idx)
                 };
+
+                // rtk: `phimint`'s shell policy appends `[rtk] {original} ->
+                // {rewritten}` as the result's last line. That is metadata about
+                // the call, not the command's answer — move it off the result
+                // fold and onto the invocation row, which then shows the command
+                // that actually ran (`* execute_command  rtk …`). A denied call
+                // never reaches the pipeline and so carries no note; its pending
+                // entry is still popped and dropped, since it was retained at
+                // call start like any other.
+                if tool_name == "execute_command" {
+                    let key = agent_id.as_deref().unwrap_or_default().to_string();
+                    // Always pop the retained args: a denied call left an entry
+                    // at `ActionStarted` but carries no note, so discarding it
+                    // here keeps later same-name results from mis-pairing.
+                    let args_json = take_pending_shell_call(&mut self.pending_shell_calls, &key);
+                    if !denied
+                        && let Some(args_json) = args_json
+                        && let Some((rewritten, body)) = strip_rtk_note(&summary, &args_json)
+                    {
+                        summary = body;
+                        if let Some(idx) = settled_idx {
+                            let wrap = self.transcript.wrap_width();
+                            if let Some((text, detail)) = rewritten_shell_invocation(
+                                &args_json,
+                                &rewritten,
+                                &prefix,
+                                wrap,
+                                &self.workspace_root,
+                            ) {
+                                if is_child {
+                                    let id = agent_id.as_deref().unwrap_or_default();
+                                    if let Some(row) = self
+                                        .sub_agent_transcripts
+                                        .get_mut(id)
+                                        .and_then(|rows| rows.get_mut(idx))
+                                    {
+                                        row.text = text;
+                                        row.detail = detail;
+                                    }
+                                } else if let Some(row) = self.transcript.output.get_mut(idx) {
+                                    row.text = text;
+                                    row.detail = detail;
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // `update_plan` renders as a plan block (see `PlanUpdated`), so its
                 // tool-result line is redundant — suppress it. Everything else
@@ -622,6 +688,11 @@ impl App {
                         // cancelled — finalize it (ledger `CANCELLED`, the
                         // — bucket; the red ✗ is for real failures only).
                         self.mark_sub_agent_finished(p, SubAgentStatus::Cancelled);
+                        // A cancellation can drop a shell call mid-flight,
+                        // leaving a retained `execute_command` whose result
+                        // never lands. Drop it so a later call cannot
+                        // mis-pair onto the stale args.
+                        self.pending_shell_calls.retain(|(k, _)| k != p);
                     }
                     _ => {
                         // A rescued turn (#6) was taken back as a typing
@@ -650,6 +721,10 @@ impl App {
                         // background shell tasks keep running, so they still
                         // gate the status (Waiting) and the later wake.
                         self.settle_status_from_inflight();
+                        // The root's own in-flight call, unlike child work, is
+                        // dropped by the cancel — clear its retained shell args
+                        // so no later root call mis-pairs onto them.
+                        self.pending_shell_calls.retain(|(k, _)| !k.is_empty());
                         tracing::info!(
                             follow_bottom = self.viewport.follow_bottom,
                             scroll_offset = self.viewport.scroll_offset,
