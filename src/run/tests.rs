@@ -292,3 +292,57 @@ mod turn_end_event_tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod steer_wire_tests {
+    use super::super::*;
+    use crate::app::{PendingImage, QueuedSteer};
+
+    /// A capture file with just enough PNG magic for `sniff_mime`.
+    fn capture(dir: &std::path::Path, name: &str) -> PendingImage {
+        let path = dir.join(name);
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\nstub").expect("write capture");
+        PendingImage {
+            path,
+            width: 1,
+            height: 1,
+        }
+    }
+
+    /// protects: the steer send reads the chips into the same wire shape as
+    /// a submit — attachments on the vision channel, capture-path labels
+    /// above the text. Session 20261207_3039458e: the steer sent text alone
+    /// and the model answered it could not see the image. fails_when: the
+    /// attachments are empty or the body lacks the label lines. no_claim:
+    /// pixel content or the LLM's own eyes.
+    #[test]
+    fn steer_wire_parts_read_the_chips_into_the_wire_send() {
+        let dir = std::env::temp_dir().join(format!("phi-steer-wire-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp capture dir");
+        let img = capture(&dir, "shot.png");
+        let entry = QueuedSteer {
+            text: "看图".to_string(),
+            images: vec![img.clone()],
+        };
+
+        let (body, attachments, warnings) = steer_wire_parts(&entry);
+
+        assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
+        assert_eq!(
+            attachments.len(),
+            1,
+            "the chip must become a vision-channel attachment"
+        );
+        assert!(
+            body.starts_with("<image name=1"),
+            "the label rides above the text: {body}"
+        );
+        assert!(body.contains("看图"), "the draft rides the body: {body}");
+        assert!(
+            body.contains(&img.path.display().to_string()),
+            "the label carries the capture path for residue recovery: {body}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

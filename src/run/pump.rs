@@ -113,14 +113,13 @@ pub(super) async fn pump(
     {
         app.sync_steer_queue(agent.runtime().steering_snapshot());
         let leftover = agent.runtime().take_steering();
-        app.queued_steer.clear();
-        if let Some(input) = app.take_next_queued_run(leftover) {
-            app.begin_user_turn(&input);
+        if let Some((input, images)) = app.take_next_queued_run(leftover) {
+            app.begin_user_turn_with_images(&input, &images);
             if cmd_tx
                 .send(Cmd::Run {
                     input,
                     synthetic: false,
-                    images: Vec::new(),
+                    images,
                 })
                 .is_ok()
             {

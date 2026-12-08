@@ -252,19 +252,22 @@ pub enum Action {
     /// The user's own consent — launches without the `y` gate; after a failure
     /// it rebinds a fresh server first.
     CanvasReopen,
-    /// Queue the composer text for the running turn (Enter while running),
+    /// Queue the composer draft for the running turn (Enter while running),
     /// never a silent drop. Plain text goes into the engine's steering queue
     /// and reaches the model at the next tool boundary; a `/` command cannot
     /// steer (a raw `/foo` user message is just text to the model) so it waits
     /// in [`App::queued_cmds`] and runs as its own turn after this one settles.
-    Steer(String),
+    /// The payload carries the chips riding the draft — a steer that dropped
+    /// them left the model blind to pasted screenshots (session
+    /// 20261207_3039458e).
+    Steer(QueuedSteer),
     /// Take the not-yet-delivered steering messages back into the composer
     /// (Up from the first line while messages are queued).
     TakeBackQueued,
-    /// Queue the composer text like [`Action::Steer`], then interrupt the
+    /// Queue the composer draft like [`Action::Steer`], then interrupt the
     /// running turn so the queued messages go out right away (Ctrl+Enter).
     /// With nothing running this is just a submit.
-    ForceSend(String),
+    ForceSend(QueuedSteer),
 }
 
 /// What a completion picker answered, normalized across the two completer
@@ -374,7 +377,7 @@ pub enum TuiEvent {
 /// One pasted screenshot waiting in the composer: its capture file under the
 /// session's `captures/` dir plus the header-read dimensions for the chip.
 /// Sent with the next submit as a user-message image attachment.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingImage {
     /// The capture file the attachment reads at send time.
     pub path: PathBuf,
@@ -382,6 +385,26 @@ pub struct PendingImage {
     pub width: u32,
     /// Header dimensions (no pixel decode) — chip label only.
     pub height: u32,
+}
+
+/// One queued steer: the draft text plus the chips riding it. The
+/// [`Action::Steer`] payload is this (the chips leave the row with the key),
+/// and the steering mirror ([`App::queued_steer`]) holds one per undelivered
+/// message until it is delivered, taken back, or flushed at turn end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueuedSteer {
+    pub text: String,
+    pub images: Vec<PendingImage>,
+}
+
+impl QueuedSteer {
+    /// A text-only steer (no chips riding).
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            images: Vec::new(),
+        }
+    }
 }
 
 /// What a Ctrl+V did — the caller's only follow-up is [`Self::NoImage`]
@@ -410,11 +433,14 @@ pub struct App {
     /// While set, Enter queues a message for the turn instead of submitting
     /// (see [`Action::Steer`]).
     pub running: bool,
-    /// Steering messages queued while a turn runs (Enter), FIFO. The engine's
-    /// steering queue is the source of truth — this mirror is refreshed from
+    /// Steering messages queued while a turn runs (Enter), FIFO — each with
+    /// the chips that rode it. The engine's steering queue is the source of
+    /// truth for what is undelivered — this mirror is refreshed from
     /// `AgentRuntime::steering_snapshot` by `sync_steer_queue` every tick and
-    /// lists exactly what has not yet been delivered at a tool boundary.
-    pub queued_steer: Vec<String>,
+    /// lists exactly what has not yet been delivered at a tool boundary. The
+    /// mirror is the side that keeps capture paths (`PendingImage`), so
+    /// take-back and the turn-end flush rebuild chips from here.
+    pub queued_steer: Vec<QueuedSteer>,
     /// Slash commands queued while a turn runs. They cannot ride the steering
     /// queue (the model would read `/review` as plain text), so they wait here
     /// and run as their own turns in order after the current one settles.

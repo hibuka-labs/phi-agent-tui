@@ -102,7 +102,7 @@ fn empty_ring_keeps_the_cursor_keys() {
 fn take_back_queued_keeps_its_precedence_over_recall() {
     let mut app = App::new();
     app.record_input("A");
-    app.queued_steer.push("queued message".to_string());
+    app.queued_steer.push(QueuedSteer::text("queued message"));
     // Up from the first line takes the queue back before any recall.
     assert_eq!(
         app.handle_key(KeyCode::Up, KeyModifiers::NONE),

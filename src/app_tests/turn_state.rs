@@ -165,7 +165,7 @@ fn submit_requires_nonempty_and_not_running() {
     app.composer.insert_str("second");
     assert_eq!(
         app.handle_key(KeyCode::Enter, KeyModifiers::NONE),
-        Some(Action::Steer("second".to_string()))
+        Some(Action::Steer(QueuedSteer::text("second")))
     );
 }
 

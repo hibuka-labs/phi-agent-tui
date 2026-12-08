@@ -1,6 +1,7 @@
 //! Composer and viewport machinery: the steering-queue mirror, the
 //! mention/slash completers, paste, and scrolling.
 
+use super::event::user_echo;
 use super::*;
 
 impl App {
@@ -12,18 +13,25 @@ impl App {
     /// must show them now (gray-until-started is the strip's job, not a second
     /// echo).
     ///
+    /// The engine carries the wire texts (picture labels and all) while the
+    /// mirror keeps the raw draft plus the chips — so delivery is read by
+    /// length (FIFO, front-drain) and only a *longer* engine queue adopts its
+    /// tail into the mirror (a host-side push the mirror never saw).
+    ///
     /// Returns `true` when anything changed (caller sets `dirty`).
-    pub(crate) fn sync_steer_queue(&mut self, snapshot: Vec<String>) -> bool {
+    pub(crate) fn sync_steer_queue(&mut self, snapshot: Vec<phi_agent::SteerMessage>) -> bool {
         let delivered = self.queued_steer.len().saturating_sub(snapshot.len());
         let mut changed = false;
-        let delivered_msgs: Vec<String> = self.queued_steer.drain(..delivered).collect();
+        let delivered_msgs: Vec<QueuedSteer> = self.queued_steer.drain(..delivered).collect();
         for msg in &delivered_msgs {
-            self.push_user(msg);
+            self.push_user(&user_echo(&msg.text, &msg.images));
             changed = true;
         }
-        if self.queued_steer != snapshot {
-            self.queued_steer = snapshot;
-            changed = true;
+        if snapshot.len() > self.queued_steer.len() {
+            for s in snapshot.iter().skip(self.queued_steer.len()) {
+                self.queued_steer.push(QueuedSteer::text(s.text.clone()));
+                changed = true;
+            }
         }
         changed
     }
@@ -44,14 +52,47 @@ impl App {
     /// first (merged as one turn), else the oldest held command. Exactly one
     /// run per call — the rest stay queued and ride later idle frames, so a
     /// burst of held commands can never be fired back-to-back in one pass.
-    pub(crate) fn take_next_queued_run(&mut self, leftover_steer: Vec<String>) -> Option<String> {
+    /// The steering run returns the raw drafts joined and the chips that rode
+    /// them (the mirror's — it keeps the capture paths the engine queue has
+    /// no room for).
+    pub(crate) fn take_next_queued_run(
+        &mut self,
+        leftover_steer: Vec<phi_agent::SteerMessage>,
+    ) -> Option<(String, Vec<PendingImage>)> {
         if !leftover_steer.is_empty() {
-            return Some(leftover_steer.join("\n"));
+            let (text, images) = if self.queued_steer.is_empty() {
+                // No mirror (host-side pushes only): the engine texts as-is,
+                // no chips to merge.
+                (
+                    leftover_steer
+                        .iter()
+                        .map(|m| m.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    Vec::new(),
+                )
+            } else {
+                let images: Vec<PendingImage> = self
+                    .queued_steer
+                    .iter()
+                    .flat_map(|q| q.images.clone())
+                    .collect();
+                (
+                    self.queued_steer
+                        .iter()
+                        .map(|q| q.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    images,
+                )
+            };
+            self.queued_steer.clear();
+            return Some((text, images));
         }
         if self.queued_cmds.is_empty() {
             return None;
         }
-        Some(self.queued_cmds.remove(0))
+        Some((self.queued_cmds.remove(0), Vec::new()))
     }
 
     /// Claim the mid-turn lane for this command input: `false` when the same
@@ -65,6 +106,8 @@ impl App {
     /// current draft in queue order, one per line, so a re-submit sends them
     /// as one message again. Nothing was echoed yet (take-back only ever
     /// touches undelivered messages), so the transcript needs no edit.
+    /// (This is the cancel-rescue face: one rescued text. A queue take-back
+    /// is [`Self::take_back_queued`].)
     pub(crate) fn take_back_into_composer(&mut self, msgs: Vec<String>) {
         if msgs.is_empty() {
             return;
@@ -78,6 +121,31 @@ impl App {
         }
         self.composer.insert_str(&restored);
         self.queued_steer.clear();
+    }
+
+    /// Take the undelivered steering queue back (Up with a queued strip):
+    /// every draft returns above the composer text in queue order and the
+    /// chips that rode them return to the row — a take-back restores the
+    /// whole draft, never a silent drop. The engine queue is drained by the
+    /// caller first; this empties the mirror with it.
+    pub(crate) fn take_back_queued(&mut self) {
+        let entries = std::mem::take(&mut self.queued_steer);
+        if entries.is_empty() {
+            return;
+        }
+        // The chips that rode the drafts return to the row — a take-back
+        // restores the whole draft, never a silent drop.
+        let images: Vec<PendingImage> = entries.iter().flat_map(|q| q.images.clone()).collect();
+        self.pending_images.splice(0..0, images);
+        let restored_texts: Vec<String> = entries.into_iter().map(|q| q.text).collect();
+        let existing = self.composer.text();
+        self.composer.clear();
+        let mut restored = restored_texts.join("\n");
+        if !existing.is_empty() {
+            restored.push('\n');
+            restored.push_str(&existing);
+        }
+        self.composer.insert_str(&restored);
     }
 
     /// Replace the composer's text with a recalled history entry (#7): the
@@ -128,7 +196,14 @@ impl App {
         let mut rows: Vec<String> = self
             .queued_steer
             .iter()
-            .map(|m| format!(" queued -> {}", one_line(m)))
+            .map(|m| {
+                let chips = if m.images.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [📷x{}]", m.images.len())
+                };
+                format!(" queued -> {}{}", one_line(&m.text), chips)
+            })
             .collect();
         rows.extend(
             self.queued_cmds

@@ -418,3 +418,26 @@ pub fn image_label_lines(pending: &[crate::app::PendingImage]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// The wire body of a user message carrying pictures: the label lines ride
+/// above the text (same contract as the turn bodies above).
+pub(crate) fn body_with_image_labels(text: &str, images: &[crate::app::PendingImage]) -> String {
+    let labels = image_label_lines(images);
+    if labels.is_empty() {
+        text.to_string()
+    } else {
+        format!("{labels}\n{text}")
+    }
+}
+
+/// The steer send's pieces: the wire body (labels above the raw draft) and
+/// the vision-channel attachments read from the chips. A steer that dropped
+/// these left the model blind to pasted screenshots (session
+/// 20261207_3039458e).
+pub(crate) fn steer_wire_parts(
+    entry: &crate::app::QueuedSteer,
+) -> (String, Vec<phi_agent::ImageAttachment>, Vec<String>) {
+    let (attachments, warnings) = attachments_from(&entry.images);
+    let body = body_with_image_labels(&entry.text, &entry.images);
+    (body, attachments, warnings)
+}

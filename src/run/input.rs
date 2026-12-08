@@ -353,9 +353,9 @@ pub(super) async fn drain_input(
                                 *dirty = true;
                             }
                         }
-                        Action::Steer(text) => {
-                            app.record_input(&text);
-                            if text.trim_start().starts_with('/') {
+                        Action::Steer(payload) => {
+                            app.record_input(&payload.text);
+                            if payload.text.trim_start().starts_with('/') {
                                 // A raw `/foo` steering message is just
                                 // text to the model — never steer it. The
                                 // mid-turn lane runs interactive commands
@@ -364,9 +364,9 @@ pub(super) async fn drain_input(
                                 // A repeat of a command already waiting is
                                 // an impatient key, not a second intent:
                                 // hold once, say so.
-                                if try_mid_turn_command(app, &text, commands, event_tx) {
+                                if try_mid_turn_command(app, &payload.text, commands, event_tx) {
                                     // Ran now (or refused as a running dup).
-                                } else if app.hold_command(text) {
+                                } else if app.hold_command(payload.text.clone()) {
                                     app.set_notice("Command queued - runs after the current turn");
                                 } else {
                                     app.set_notice(
@@ -374,8 +374,16 @@ pub(super) async fn drain_input(
                                     );
                                 }
                             } else {
-                                agent.runtime().steer(text.clone());
-                                app.queued_steer.push(text);
+                                // The chips ride the steer through the same
+                                // vision channel as a submit: labels + body
+                                // on the wire, attachments alongside.
+                                let (body, attachments, warnings) =
+                                    crate::run::steer_wire_parts(&payload);
+                                for warning in warnings {
+                                    app.push_error_line(&warning);
+                                }
+                                agent.runtime().steer_with_images(body, attachments);
+                                app.queued_steer.push(payload);
                                 app.set_notice(
                                     "Queued - delivered at the next step (Up takes it back)",
                                 );
@@ -385,28 +393,37 @@ pub(super) async fn drain_input(
                         Action::TakeBackQueued => {
                             // Undelivered steering messages return to
                             // the composer (queue order, above the
-                            // draft). Delivered ones already echoed
-                            // and are gone from the engine queue, so
-                            // `take_steering` can never resurrect a
-                            // message the model has seen.
-                            let msgs = agent.runtime().take_steering();
-                            app.take_back_into_composer(msgs);
+                            // draft), chips back on the row. Delivered
+                            // ones already echoed and are gone from the
+                            // engine queue, so a take can never
+                            // resurrect a message the model has seen.
+                            // The engine queue is drained first so the
+                            // taken-back messages leave no wire copy
+                            // behind.
+                            app.sync_steer_queue(agent.runtime().steering_snapshot());
+                            let _drained = agent.runtime().take_steering();
+                            app.take_back_queued();
                             *dirty = true;
                         }
-                        Action::ForceSend(text) => {
-                            app.record_input(&text);
-                            if !text.trim().is_empty() {
-                                if text.trim_start().starts_with('/') {
+                        Action::ForceSend(payload) => {
+                            app.record_input(&payload.text);
+                            if !payload.text.trim().is_empty() || !payload.images.is_empty() {
+                                if payload.text.trim_start().starts_with('/') {
                                     // Classic lane even for mid-turn-flagged
                                     // commands: this key also cancels the turn
                                     // and clears every modal below (a just
                                     // spawned pick would be eaten there). The
                                     // turn dies in milliseconds and the held
                                     // command rides the flush right after.
-                                    app.hold_command(text);
+                                    app.hold_command(payload.text);
                                 } else {
-                                    agent.runtime().steer(text.clone());
-                                    app.queued_steer.push(text);
+                                    let (body, attachments, warnings) =
+                                        crate::run::steer_wire_parts(&payload);
+                                    for warning in warnings {
+                                        app.push_error_line(&warning);
+                                    }
+                                    agent.runtime().steer_with_images(body, attachments);
+                                    app.queued_steer.push(payload);
                                 }
                             }
                             // Interrupt the turn; when it settles the

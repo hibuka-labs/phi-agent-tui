@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
 
-use crate::app::{Action, App};
+use crate::app::{Action, App, QueuedSteer};
 use phi_agent::ApprovalDecision;
 use phi_kernel_tools::background_shell::BackgroundTaskStatus;
 
@@ -416,18 +416,25 @@ impl App {
                 // the draft and interrupt the turn so the queue goes out right
                 // away (the terminal flush delivers it). With nothing to send
                 // it is a no-op — never an accidental submit.
-                if self.composer.is_empty() {
+                let text = self.composer.text();
+                if text.is_empty() && self.pending_images.is_empty() {
                     if self.running
                         && (!self.queued_steer.is_empty() || !self.queued_cmds.is_empty())
                     {
-                        Some(Action::ForceSend(String::new()))
+                        Some(Action::ForceSend(QueuedSteer::text("")))
                     } else {
                         None
                     }
                 } else {
-                    let text = self.composer.text();
                     self.composer.clear();
-                    Some(Action::ForceSend(text))
+                    // Same `/` face as Enter-while-running: a command takes
+                    // no chips.
+                    let images = if text.trim_start().starts_with('/') {
+                        Vec::new()
+                    } else {
+                        self.take_pending_images()
+                    };
+                    Some(Action::ForceSend(QueuedSteer { text, images }))
                 }
             }
             Enter => {
@@ -445,13 +452,23 @@ impl App {
                 if self.running {
                     // Never a silent drop: while the turn runs, Enter queues
                     // the message (Steer → delivered at the next tool
-                    // boundary). An empty composer queues nothing.
-                    if self.composer.is_empty() {
+                    // boundary). An empty composer with no chips queues
+                    // nothing. Chips alone queue too — the screenshots are
+                    // the message (session 20261207_3039458e).
+                    if self.composer.is_empty() && self.pending_images.is_empty() {
                         None
                     } else {
                         let text = self.composer.text();
                         self.composer.clear();
-                        Some(Action::Steer(text))
+                        // A `/` command cannot carry chips (the held-command
+                        // lane has no message to attach them to) — they stay
+                        // on the row for the next message.
+                        let images = if text.trim_start().starts_with('/') {
+                            Vec::new()
+                        } else {
+                            self.take_pending_images()
+                        };
+                        Some(Action::Steer(QueuedSteer { text, images }))
                     }
                 } else if !self.composer.is_empty() || !self.pending_images.is_empty() {
                     // A send is text, images, or both — a lone chip row

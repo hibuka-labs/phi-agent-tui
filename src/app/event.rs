@@ -600,7 +600,9 @@ impl App {
 /// The user echo for a submit: the text, then one `📷 image WxH` line per
 /// pasted screenshot (continuations of the same message, so the `❯` prefix
 /// stays on the first line). An image-only submit echoes just its chips.
-fn user_echo(text: &str, images: &[PendingImage]) -> String {
+/// Also the echo of a delivered steer (`sync_steer_queue`) — one face for
+/// "the user's message, with its pictures".
+pub(crate) fn user_echo(text: &str, images: &[PendingImage]) -> String {
     let mut echo = text.to_string();
     for img in images {
         if !echo.is_empty() {

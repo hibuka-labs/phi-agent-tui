@@ -293,7 +293,8 @@ fn focused_background_row_shows_the_live_tail() {
 fn queued_strip_renders_above_the_composer() {
     let mut app = App::new();
     app.running = true;
-    app.queued_steer.push("two words queued msg".to_string());
+    app.queued_steer
+        .push(crate::app::QueuedSteer::text("two words queued msg"));
     app.queued_cmds.push("/review".to_string());
     let text = snapshot_text(&mut app, 100, 40);
     assert!(
