@@ -809,6 +809,20 @@ impl App {
         }
     }
 
+    /// The session churn badge appended to a lead head (`! churn xN`): the
+    /// running total of churn episodes the user has been shown, quiet at
+    /// zero. It rides the head (not the tail) so the squeeze ladder never
+    /// sheds it. ASCII face on purpose — chrome stays CJK-width safe
+    /// (session 20260908_a9f7a846); the episode lines in the transcript keep
+    /// the engine's `⚠ churn` copy.
+    fn churn_badge(&self) -> String {
+        if self.churn_count > 0 {
+            format!(" ! churn x{}", self.churn_count)
+        } else {
+            String::new()
+        }
+    }
+
     /// The process row's lead (spinner/phase/waiting) split for the squeeze
     /// ladder. Wording follows the bounded/daemon split: bounded jobs carry
     /// a completion promise, daemons are merely counted — the two must never
@@ -822,7 +836,7 @@ impl App {
         // report the pick when it really is the front surface.
         if self.has_pending_pick() && !self.has_pending_ask() && !self.has_pending_approval() {
             return LeadPieces {
-                head: "waiting for your pick".to_string(),
+                head: format!("waiting for your pick{}", self.churn_badge()),
                 activity,
                 tail: format!(" ({})", self.copy.pick_footer.trim()),
                 tail_is_reassurance: true,
@@ -909,7 +923,7 @@ impl App {
             },
         };
         LeadPieces {
-            head,
+            head: head + &self.churn_badge(),
             activity,
             tail,
             // Waiting/Idle tails are reassurance the ladder may shed; a

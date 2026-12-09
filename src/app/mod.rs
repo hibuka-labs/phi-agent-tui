@@ -597,6 +597,10 @@ pub struct App {
     /// Latest live tool-progress line (e.g. streaming `execute_command` output),
     /// shown in the status bar and cleared when the tool call finishes.
     pub(crate) live_progress: Option<String>,
+    /// Churn episodes this session: counted from the engine's `⚠ churn`
+    /// episode notices, worn as the `⚠ churn ×N` status badge. Session-
+    /// lifetime — never reset, the badge is the running total.
+    pub(crate) churn_count: u32,
     /// Tool calls the model is still writing arguments for, keyed by the
     /// call's stream index → `(function name, args chars so far)`. Root only.
     ///
@@ -783,6 +787,7 @@ impl App {
             stream: StreamState::new(DEFAULT_WRAP_WIDTH),
             child_streams: BTreeMap::new(),
             live_progress: None,
+            churn_count: 0,
             tool_drafts: HashMap::new(),
             pending_shell_calls: Vec::new(),
             notice: None,

@@ -193,6 +193,67 @@ fn notice_info_renders_plain_line() {
     );
 }
 
+/// Churn episodes (空转 v1) wear two faces: the inline amber episode line
+/// renders verbatim (the text pre-names its `⚠ churn` source), and the
+/// session total rides the status bar as a `! churn xN` badge — ASCII face
+/// because chrome stays CJK-width safe — quiet at zero, never reset, and
+/// untouched by other notices.
+#[test]
+fn churn_episodes_render_inline_and_count_the_status_badge() {
+    let mut app = App::new();
+    assert!(
+        !app.status_line().contains("churn"),
+        "no churn, no badge: {}",
+        app.status_line()
+    );
+
+    let episode = "⚠ churn: read_file spun 2× with no new result — act on what you have instead of repeating it";
+    app.handle_event(TuiEvent::Runtime(notice(
+        phi_agent::NoticeKind::Attention,
+        "⚠ churn",
+        episode,
+    )));
+
+    let line = app.transcript.output.last().expect("one line");
+    assert_eq!(
+        line.kind,
+        LineKind::Notice,
+        "the episode wears the amber attention face"
+    );
+    assert!(
+        line.text.contains("⚠ churn: read_file spun 2×"),
+        "the episode text renders without a doubled prefix, got: {}",
+        line.text
+    );
+    assert!(
+        app.status_line().contains("! churn x1"),
+        "the first episode counts: {}",
+        app.status_line()
+    );
+
+    app.handle_event(TuiEvent::Runtime(notice(
+        phi_agent::NoticeKind::Attention,
+        "⚠ churn",
+        "⚠ churn: exec / ls swung back and forth with no new result — pick one path and follow through",
+    )));
+    assert!(
+        app.status_line().contains("! churn x2"),
+        "the second episode counts: {}",
+        app.status_line()
+    );
+
+    app.handle_event(TuiEvent::Runtime(notice(
+        phi_agent::NoticeKind::Attention,
+        "tool:execute_command",
+        "task bg_x is waiting for input (confirm): Continue? [Y/n]",
+    )));
+    assert!(
+        app.status_line().contains("! churn x2"),
+        "a non-churn notice must not count: {}",
+        app.status_line()
+    );
+}
+
 #[test]
 fn tips_rotate_once_per_settled_turn() {
     let mut app = App::new();

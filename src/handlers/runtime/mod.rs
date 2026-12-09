@@ -748,28 +748,38 @@ impl App {
                 // is its amber twin for "look at this, nothing broke"; Progress
                 // rides the status bar like tool progress; Info is a plain
                 // output line.
-                UserEvent::Notice { kind, source, text } => match kind {
-                    NoticeKind::Warning => {
-                        self.flush_pending();
-                        self.push_error_line(&notice_line(&source, &text));
+                UserEvent::Notice { kind, source, text } => {
+                    // Churn episodes (空转 v1) count toward the session badge;
+                    // the source label is the detector's fixed copy.
+                    // cjk-glyph-exempt: begin — this compare only mirrors the
+                    // engine's churn source label; it computes no columns.
+                    if source == "⚠ churn" {
+                        self.churn_count += 1;
                     }
-                    NoticeKind::Attention => {
-                        self.flush_pending();
-                        // Attention, not failure: "the task is waiting for
-                        // you" is not an error, so it does not wear the red
-                        // error face.
-                        self.push_notice_line(&notice_line(&source, &text));
+                    // cjk-glyph-exempt: end
+                    match kind {
+                        NoticeKind::Warning => {
+                            self.flush_pending();
+                            self.push_error_line(&notice_line(&source, &text));
+                        }
+                        NoticeKind::Attention => {
+                            self.flush_pending();
+                            // Attention, not failure: "the task is waiting for
+                            // you" is not an error, so it does not wear the red
+                            // error face.
+                            self.push_notice_line(&notice_line(&source, &text));
+                        }
+                        NoticeKind::Progress => {
+                            self.live_progress = Some(text);
+                        }
+                        NoticeKind::Info => {
+                            self.flush_pending();
+                            // Gray system line: informational, visually distinct
+                            // from both tool results and errors.
+                            self.transcript.push_system(&notice_line(&source, &text));
+                        }
                     }
-                    NoticeKind::Progress => {
-                        self.live_progress = Some(text);
-                    }
-                    NoticeKind::Info => {
-                        self.flush_pending();
-                        // Gray system line: informational, visually distinct
-                        // from both tool results and errors.
-                        self.transcript.push_system(&notice_line(&source, &text));
-                    }
-                },
+                }
                 _ => {}
             },
             // Tool-call arguments still streaming in (root only). The calls
