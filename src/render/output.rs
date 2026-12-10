@@ -311,11 +311,41 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
     // into a committed cache), the stale rows would sit where the copy reads
     // and the screen shows something else (2026-12-08 row-shift). Rebuild.
     if app.render_state.map_head_rows != committed_rows {
+        app.render_state.drift_reports += 1;
+        let reports = app.render_state.drift_reports;
         tracing::warn!(
             map_head = app.render_state.map_head_rows,
             committed_rows,
+            reports,
             "map head out of step with cache; rebuilding head"
         );
+        // Detail dump (forensics 2026-12-10): name the rows the cache holds
+        // beyond the transcript — a stale entry left by a splice that shrank
+        // the transcript without draining the cache is the prime suspect for
+        // a permanent deficit. First three reports, then every 500th.
+        if reports <= 3 || reports.is_multiple_of(500) {
+            let stale: Vec<String> = (transcript.len()..app.render_state.cache.line_count())
+                .map(|i| {
+                    let head = app
+                        .render_state
+                        .cache
+                        .rows_at(i)
+                        .and_then(|rows| rows.first())
+                        .map(|row| row.text.chars().take(40).collect::<String>())
+                        .unwrap_or_default();
+                    format!("{i}:{}:{head:?}", app.render_state.cache.row_count(i))
+                })
+                .collect();
+            tracing::warn!(
+                transcript_len = transcript.len(),
+                cache_lines = app.render_state.cache.line_count(),
+                cache_total = app.render_state.cache.total_rows(),
+                head_chrome = head_chrome_rows,
+                map_len = app.visual_map.len(),
+                stale = %stale.join(" | "),
+                "map/cache drift detail (forensics 2026-12-10)"
+            );
+        }
         rebuild_head(
             &mut app.visual_map,
             &mut app.render_state,
@@ -493,6 +523,89 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
         visible.push(row);
     }
     app.render_state.materialized = visible.len();
+
+    // Visible-slice forensics (2026-12-10 row-repeat incident). Log-only,
+    // three detectors — a hit is the disease caught in the act and the dump
+    // must name the source without a debugger: (1) the painted slice must
+    // agree row-for-row with the visual map (copy reads the map, the screen
+    // shows the cache — a divergence is that split); (2) one row must never
+    // repeat across consecutive window rows (the incident's face); (3) each
+    // hit row dumps its source facts — cache locate, cache row text, the
+    // transcript line's text — so a content shift, a stale cache entry and a
+    // clamped lookup each read differently in the log.
+    {
+        let painted: Vec<String> = visible.iter().map(line_plain_text).collect();
+        let map_texts = app.visual_map.texts();
+        let diverged: Vec<usize> = painted
+            .iter()
+            .enumerate()
+            .filter(|(j, text)| map_texts.get(vbase + j).map(String::as_str) != Some(text.as_str()))
+            .map(|(j, _)| vbase + j)
+            .collect();
+        let mut repeats: Vec<usize> = Vec::new();
+        for j in 2..painted.len() {
+            if !painted[j].is_empty()
+                && painted[j] == painted[j - 1]
+                && painted[j - 1] == painted[j - 2]
+            {
+                repeats.push(vbase + j);
+            }
+        }
+        if !diverged.is_empty() || !repeats.is_empty() {
+            let mut sample: Vec<usize> = vec![vbase, vbase + painted.len().saturating_sub(1)];
+            sample.extend(diverged.iter().copied().take(2));
+            sample.extend(repeats.iter().copied().take(2));
+            sample.sort_unstable();
+            sample.dedup();
+            let mut dump = String::new();
+            for abs in sample {
+                if abs >= vbase + painted.len() {
+                    continue;
+                }
+                let j = abs - vbase;
+                let src = if abs < head_chrome_rows {
+                    "head_chrome".to_string()
+                } else if abs < committed_rows {
+                    let (ln, off) = app.render_state.cache.locate(abs - head_chrome_rows);
+                    let truncate = |s: &str| s.chars().take(32).collect::<String>();
+                    format!(
+                        "cache(ln={ln},off={off},rows={})",
+                        app.render_state.cache.row_count(ln)
+                    ) + &format!(
+                        " cached_text={:?} transcript_text={:?}",
+                        app.render_state
+                            .cache
+                            .rows_at(ln)
+                            .and_then(|rows| rows.first())
+                            .map(|row| truncate(&row.text))
+                            .unwrap_or_default(),
+                        transcript
+                            .get(ln)
+                            .map(|line| truncate(&line.text))
+                            .unwrap_or_default()
+                    )
+                } else {
+                    "tail".to_string()
+                };
+                dump.push_str(&format!(
+                    "\n  abs={abs} {src} painted={:?}",
+                    painted[j].chars().take(48).collect::<String>()
+                ));
+            }
+            tracing::warn!(
+                window = ?(vbase..vbase + painted.len()),
+                committed_rows,
+                map_len = app.visual_map.len(),
+                cache_total = app.render_state.cache.total_rows(),
+                cache_lines = app.render_state.cache.line_count(),
+                transcript_len = transcript.len(),
+                diverged = ?diverged,
+                repeats = ?repeats,
+                rows = %dump,
+                "visible slice forensics: painted rows diverge from the map or repeat"
+            );
+        }
+    }
 
     // LRU (design §3③): keep the window ± two screens of lines warm; the
     // rest lose their rendered rows (counts stand — offsets never move).

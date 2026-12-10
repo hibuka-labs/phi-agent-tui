@@ -497,6 +497,11 @@ impl App {
             text.to_string(),
             images.to_vec(),
         ));
+        tracing::info!(
+            echo_start,
+            echo_end = self.transcript.output.len(),
+            "cancel-rescue armed: a cancel before output un-echoes this span"
+        );
     }
 
     /// Disarm-and-check the cancel-rescue: fires only while the turn is still
@@ -520,6 +525,13 @@ impl App {
             // the conversation now, nothing to rescue.
             return None;
         }
+        tracing::info!(
+            echo_start,
+            echo_end,
+            dropped_lines = echo_end - echo_start,
+            len_after = echo_start,
+            "cancel-rescue firing: un-echoing the typed message back to the composer"
+        );
         self.transcript.output.truncate(echo_start);
         // The rescued submit's screenshots go back on the chip row (ahead of
         // anything pasted since) — a rescue restores the whole draft.

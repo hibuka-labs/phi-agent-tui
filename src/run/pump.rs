@@ -75,18 +75,10 @@ pub(super) async fn pump(
             *dirty = true;
         }
     }
+    // No repaint at turn settle (removed 2026-12-10): a forced full repaint
+    // is a blind remedy — the residue it papers over is evidence for the
+    // visible-slice forensics in `render::output`. Ctrl+L stays manual.
     let turn_fell = running_before && !app.running;
-    if turn_fell {
-        // Terminal-grid self-heal at every turn settle (2026-11-30): the
-        // diff renderer cannot see glyphs the terminal holds but the buffer
-        // does not — transient emoji-cluster splits leave keycap-box residue
-        // on cells both sides believe are blank. Same repair as Ctrl+L and
-        // the Resize path: `clear` invalidates ratatui's cache so the next
-        // draw repaints every cell. Once per turn boundary, never mid-turn.
-        tracing::info!("turn settled: forced full repaint (heal terminal residue)");
-        terminal.clear()?;
-        *dirty = true;
-    }
 
     // Turn-end flush (Claude Code: queued messages go out
     // automatically, in typed order — never a queue that silently
@@ -114,6 +106,15 @@ pub(super) async fn pump(
         app.sync_steer_queue(agent.runtime().steering_snapshot());
         let leftover = agent.runtime().take_steering();
         if let Some((input, images)) = app.take_next_queued_run(leftover) {
+            // Send-site mark (replay forensics): the flush is the second
+            // silent path to `agent turn start` — a queued message re-firing
+            // itself must be attributable to this face, not to a user Enter.
+            tracing::info!(
+                bytes = input.len(),
+                images = images.len(),
+                head = %input.chars().take(40).collect::<String>(),
+                "tui: flush queued -> run"
+            );
             app.begin_user_turn_with_images(&input, &images);
             if cmd_tx
                 .send(Cmd::Run {

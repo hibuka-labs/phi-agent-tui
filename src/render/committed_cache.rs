@@ -52,6 +52,10 @@ pub(crate) struct RenderState {
     /// matching the cache's totals, the truncate seam would keep stale
     /// tail-era rows in the map — rebuild instead (20261209_b9d8df63).
     pub map_head_rows: usize,
+    /// Forensics throttle for the map/cache drift report (2026-12-10): the
+    /// detail dump rides the first few reports and then every 500th, so a
+    /// stuck drift names its stale rows once instead of every frame.
+    pub drift_reports: u64,
     /// Chrome rows that stand BEFORE the cached head (the focused child
     /// view's "task started" anchor). They shift `locate` by their count.
     pub head_chrome: Vec<CachedRow>,
@@ -89,6 +93,7 @@ impl RenderState {
             built_len: 0,
             map_stale: false,
             map_head_rows: 0,
+            drift_reports: 0,
             head_chrome: Vec::new(),
             cache: RowCache::with_budget(CACHE_BUDGET_ROWS),
             opens: Vec::new(),
