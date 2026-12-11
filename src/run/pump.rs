@@ -254,8 +254,11 @@ pub(super) async fn pump(
     // loop only executes the side effects.
     if let Some((notice, input)) = app.take_bg_wake(Instant::now()) {
         tracing::info!("tui: bg_wake -> injecting background task report");
-        // Plumbing notice (the report rides the synthetic turn): process row.
-        app.push_system_process(&notice);
+        // Visible badge, not a process row: the turn that follows is a
+        // system injection, and the user must be able to tell it apart from
+        // a turn they started (a hidden notice reads as "the agent kept
+        // going on its own").
+        app.push_system(&format!("\u{2699} {notice}"));
         if cmd_tx
             .send(Cmd::Run {
                 input,
@@ -266,6 +269,15 @@ pub(super) async fn pump(
         {
             app.running = true;
         }
+        *dirty = true;
+    }
+
+    // Agent-attributed stops (the agent's own kill): one visible line per
+    // victim, no turn. Names the kill so a mis-aimed pkill stays readable —
+    // and a killed sibling never costs a report turn.
+    for note in app.take_bg_stop_notes() {
+        tracing::info!("tui: bg_wake stop note");
+        app.push_system(&format!("\u{2699} {note}"));
         *dirty = true;
     }
 

@@ -39,6 +39,16 @@ impl App {
             .take_wake(now, &snapshots, gates)
             .map(|w| (w.notice, w.input))
     }
+
+    /// Consume the one-line notes for agent-attributed stops (the agent's own
+    /// kill command stopped these). Unlike [`Self::take_bg_wake`] this has no
+    /// gates and no turn: the note is a transcript row and nothing else.
+    pub(crate) fn take_bg_stop_notes(&mut self) -> Vec<String> {
+        let registry = self.background_registry.clone();
+        let _ = self.reconcile_background_tasks();
+        let snapshots = registry.map(|r| r.snapshot_all()).unwrap_or_default();
+        self.bg_wake.take_stop_notes(&snapshots)
+    }
 }
 
 /// Test-only seam: build a panel entry directly (the registry path needs a
@@ -84,7 +94,34 @@ pub(crate) fn track_bg(app: &mut App, entry: &super::app::BackgroundTaskEntry) {
         consumed: entry.consumed,
         pty: false,
         waiting_input: None,
+        stopped_by_agent: false,
+        stopped_by: None,
     };
+    app.bg_wake.observe(std::slice::from_ref(&snap));
+}
+
+/// Test-only: mirror an agent-attributed stop (the registry verdict) into
+/// the router's tracked state.
+#[cfg(test)]
+pub(crate) fn track_bg_stopped(app: &mut App, id: &str, command: &str, kill: &str) {
+    let mut snap = phi_kernel_tools::background_shell::BackgroundTaskSnapshot {
+        id: id.to_string(),
+        command: command.to_string(),
+        working_dir: None,
+        timeout_ms: 0,
+        status: phi_kernel_tools::background_shell::BackgroundTaskStatus::Done,
+        started_at: std::time::Instant::now(),
+        finished_at: Some(std::time::Instant::now()),
+        stdout: String::new(),
+        stderr: String::new(),
+        exit_code: None,
+        consumed: false,
+        pty: false,
+        waiting_input: None,
+        stopped_by_agent: true,
+        stopped_by: Some(kill.to_string()),
+    };
+    let _ = &mut snap;
     app.bg_wake.observe(std::slice::from_ref(&snap));
 }
 

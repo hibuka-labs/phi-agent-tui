@@ -224,7 +224,7 @@ fn bg_task_finishing_while_waiting_updates_count() {
         AgentStatus::Waiting { running: 0, bg: 1 }
     ));
 
-    registry.finish(&id, Some(0));
+    registry.finish(&id, Some(0), false);
     assert!(app.reconcile_background_tasks(), "status flip is a change");
     assert_eq!(app.status, AgentStatus::Idle, "last bg task done → idle");
 }
