@@ -51,6 +51,21 @@ fn status_tracks_state_machine() {
 }
 
 #[test]
+fn system_markdown_settles_like_system_message_but_on_the_markdown_channel() {
+    // `/tools` answers a markdown table: it settles the turn exactly like a
+    // plain system answer (TurnEnd::Command, clears `running`), but the line
+    // lands as a Normal/original markdown block so the renderer draws the box.
+    let mut app = App::new();
+    app.running = true;
+    let table = "| TOOL | SOURCE |\n|---|---|\n| read_file | builtin |";
+    app.handle_event(TuiEvent::SystemMarkdown(table.to_string()));
+    assert!(!app.running, "SystemMarkdown must settle the turn");
+    let last = app.transcript.output.last().expect("a line was pushed");
+    assert_eq!(last.kind, phi_tui::lines::LineKind::Normal);
+    assert_eq!(last.original.as_deref(), Some(table));
+}
+
+#[test]
 fn tool_calls_render_inline_in_output() {
     let mut app = App::new();
     app.handle_event(TuiEvent::Runtime(tool_started("read_file")));

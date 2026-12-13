@@ -332,6 +332,11 @@ pub enum TuiEvent {
     /// [`App::running`]) but adds no turn-final status line — the command
     /// never ran the model.
     SystemMessage(String),
+    /// A local command's answer rendered as **markdown** (e.g. `/tools`'s
+    /// table). Settles the turn exactly like [`TuiEvent::SystemMessage`]
+    /// (`TurnEnd::Command`) but crosses the markdown channel, so the renderer
+    /// draws the box instead of printing raw `| a | b |`.
+    SystemMarkdown(String),
     /// A system line that settles nothing — the mid-turn command lane's
     /// answer, delivered while a model turn is still streaming behind it
     /// ([`TuiEvent::SystemMessage`] would falsely settle that turn).
@@ -912,6 +917,12 @@ impl App {
     /// Append a system/banner line (welcome, workspace, log path).
     pub fn push_system(&mut self, text: &str) {
         self.transcript.push_system(text);
+    }
+
+    /// Append a markdown block (a command answer with formatting — `/tools`'s
+    /// table). Rendered at display time, so the table renderer can draw it.
+    pub fn push_markdown(&mut self, text: &str) {
+        self.transcript.push_markdown(text);
     }
 
     /// Append startup-banner rows verbatim: one output line per row, **no**

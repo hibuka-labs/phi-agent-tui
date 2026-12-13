@@ -44,6 +44,10 @@ pub enum ShellFlow {
     /// Answered locally: settle the text as a system message — the input
     /// never becomes a model turn.
     Answer(String),
+    /// Answered locally with markdown: same settlement as [`Self::Answer`],
+    /// but the text crosses the markdown channel so the renderer draws the
+    /// formatting (tables especially). The input never becomes a model turn.
+    AnswerMarkdown(String),
     /// The name matched but the command declined the input: fall through to
     /// skill routing and a plain turn, exactly like a non-command input.
     Unhandled,

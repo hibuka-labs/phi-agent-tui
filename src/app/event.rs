@@ -42,6 +42,13 @@ impl App {
                 self.push_system(&msg);
                 self.settle_after_turn(TurnEnd::Command);
             }
+            TuiEvent::SystemMarkdown(msg) => {
+                // Same settlement as `SystemMessage`; only the render channel
+                // differs (markdown → the renderer draws tables).
+                self.flush_pending();
+                self.push_markdown(&msg);
+                self.settle_after_turn(TurnEnd::Command);
+            }
             TuiEvent::SystemLine(msg) => {
                 // The mid-turn lane's answer: a system line while the turn
                 // keeps streaming — no settle, no verdict line.

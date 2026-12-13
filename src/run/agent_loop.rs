@@ -134,9 +134,16 @@ pub(super) async fn agent_loop(
                     if let Some(hook) = degraded {
                         let _ = event_tx.send(TuiEvent::Degrade(hook));
                     }
-                    if let ShellFlow::Answer(text) = flow {
-                        let _ = event_tx.send(TuiEvent::SystemMessage(text));
-                        continue;
+                    match flow {
+                        ShellFlow::Answer(text) => {
+                            let _ = event_tx.send(TuiEvent::SystemMessage(text));
+                            continue;
+                        }
+                        ShellFlow::AnswerMarkdown(text) => {
+                            let _ = event_tx.send(TuiEvent::SystemMarkdown(text));
+                            continue;
+                        }
+                        ShellFlow::Unhandled => {}
                     }
                 }
                 // No name match, or `ShellFlow::Unhandled` (the name matched

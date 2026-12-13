@@ -644,6 +644,11 @@ fn try_mid_turn_command(
         }
         let line = match flow {
             ShellFlow::Answer(answer) => answer,
+            // Markdown answers (e.g. `/tools`) run only on the classic lane —
+            // they never reach here. If one ever did, degrade to a plain
+            // system line: settling a streaming turn with `SystemMarkdown`
+            // would be the phantom-state bug this lane exists to avoid.
+            ShellFlow::AnswerMarkdown(answer) => answer,
             ShellFlow::Unhandled => format!("/{name} declined the input"),
         };
         let _ = event_tx.send(TuiEvent::SystemLine(line));
