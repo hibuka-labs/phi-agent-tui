@@ -4,6 +4,19 @@ All notable changes to phi-agent-tui.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-13
+
+### Added
+- Churn episodes inline + session churn badge; wake-injection labels
+- A queued steer carries its image chips; purpose caption under the call row
+- Intent-preserving invocation rows; rtk-rewritten shell command in the call row
+
+### Fixed
+- Selection hit-test against the last painted window
+- Marked-text residue healed at the composition boundary
+- Map tail dropped before building (copy no longer reads the next row)
+
+
 ## [0.7.0] - 2026-12-04
 
 ### Added
