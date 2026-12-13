@@ -566,6 +566,11 @@ impl App {
                 if !self.input_history.is_empty() {
                     let current = self.composer.text();
                     if let Some(entry) = self.input_history.up(&current) {
+                        // Recall mark (replay forensics): a recalled draft
+                        // re-fires on one Enter without any typing evidence —
+                        // the send sites must be able to tell recall+Enter
+                        // from an automatic replay.
+                        tracing::info!(bytes = entry.len(), "tui: history recall -> composer");
                         self.set_composer_text(&entry);
                         return None;
                     }
