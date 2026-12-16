@@ -443,6 +443,12 @@ pub struct App {
     /// drops the bare ↑/↓ a terminal synthesizes alongside wheel events so
     /// scrolling never flips input history. Off = every key passes.
     pub(crate) scroll_guard: crate::scroll_guard::ScrollArrowGuard,
+    /// Mouse-report fragment suppression (always on): some terminal stacks
+    /// deliver SGR mouse reports as bare key events once the report's ESC
+    /// byte is consumed, and the fragments would land in the composer as
+    /// visible garbage. The guard strips whole reports from each drained
+    /// batch and holds strong trailing prefixes until they complete.
+    pub(crate) mouse_report_guard: crate::mouse_report_guard::MouseReportGuard,
     /// Cancel-rescue arm (#6), `(echo_start, echo_end, text, images)`: the
     /// root submit's transcript echo span, the text itself, and the pasted
     /// screenshots that rode it. Armed by
@@ -715,6 +721,7 @@ impl App {
             input_history: phi_tui::history::HistoryRing::new(),
             input_history_store: None,
             scroll_guard: crate::scroll_guard::ScrollArrowGuard::default(),
+            mouse_report_guard: crate::mouse_report_guard::MouseReportGuard::default(),
             viewport: Viewport::new(),
             approval_queue: VecDeque::new(),
             ask_queue: VecDeque::new(),

@@ -39,7 +39,7 @@ use super::theme::{BrandRow, Theme};
 ///
 /// The vocabulary grows with the hooks that steer shell navigation (Quit /
 /// PushView / SwitchSession… arrive with the BandSlot/ViewMode batches);
-/// command answers need exactly these two.
+/// command answers settle plain or markdown.
 pub enum ShellFlow {
     /// Answered locally: settle the text as a system message — the input
     /// never becomes a model turn.

@@ -236,7 +236,9 @@ impl App {
     /// Enter on the pick modal: confirm the row under the cursor. When the
     /// filter matches no row, the typed name is the answer as typed (the
     /// literal fallback — "set it anyway"). A blank name is not an answer:
-    /// the modal stays up.
+    /// the modal stays up. A literal must be name-shaped (`is_literal_name`):
+    /// command-shaped or garbage input answers `Cancelled` instead — Enter
+    /// must never turn "/model" or leaked key fragments into a saved name.
     pub fn pick_confirm(&mut self) {
         let Some(item) = self.pick_queue.front() else {
             return;
@@ -256,10 +258,20 @@ impl App {
             }),
             None => {
                 let typed = picker.prefix.trim();
-                (!typed.is_empty()).then(|| PickAnswer::Chosen {
-                    id: typed.to_string(),
-                    literal: true,
-                })
+                if typed.is_empty() {
+                    // A blank name is not an answer: the modal stays up ...
+                    None
+                } else if is_literal_name(typed) {
+                    Some(PickAnswer::Chosen {
+                        id: typed.to_string(),
+                        literal: true,
+                    })
+                } else {
+                    // Junk answers nothing — close without saving. Seen in
+                    // the wild: "/model" retyped into the picker was written
+                    // to config.json as the model name.
+                    Some(PickAnswer::Cancelled)
+                }
             }
         };
         if let Some(answer) = answer {
@@ -293,4 +305,17 @@ impl App {
             let _ = item.answer_tx.send(PickAnswer::Cancelled);
         }
     }
+}
+
+/// Whether a typed fallback name is plausible ("set it anyway" only sets
+/// things that look like names). Model ids are compact ASCII tokens, possibly
+/// namespaced (`openai/gpt-oss-120b`), so: non-empty, no leading `/` (command
+/// input — `/model` typed back into the picker is not a model), and only name
+/// characters. Whitespace, control characters, IME text and key-sequence
+/// fragments (`[A`) all fail: none can come from someone typing a name.
+fn is_literal_name(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('/')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '-' | '+'))
 }

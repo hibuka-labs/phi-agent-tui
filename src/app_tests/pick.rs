@@ -100,6 +100,28 @@ fn enter_on_no_match_takes_the_typed_name_verbatim() {
     assert!(rx.try_recv().is_err(), "nothing was answered");
 }
 
+/// protects: a literal fallback name must be name-shaped — command-shaped or
+/// garbage input answers `Cancelled` instead of being saved. This pins the
+/// incident where "/model" retyped into the picker was written to config.json
+/// as the model name, and where leaked key fragments / IME text (`[A[B[B你`)
+/// would take the same path. fails_when: Enter on junk persists it as a name.
+/// no_claim: what the product does with `Cancelled`.
+#[test]
+fn enter_on_junk_closes_the_modal_instead_of_saving_the_typed_name() {
+    let mut app = App::new();
+    let mut rx = push_pick(&mut app, &["claude-opus-5-5"]);
+    type_text(&mut app, "/model");
+    assert_eq!(app.handle_key(KeyCode::Enter, KeyModifiers::NONE), None);
+    assert!(!app.has_pending_pick(), "junk closes the modal");
+    assert_eq!(rx.try_recv().unwrap(), PickAnswer::Cancelled);
+
+    // Key-sequence fragments and IME text are not names either.
+    let mut rx = push_pick(&mut app, &["claude-opus-5-5"]);
+    type_text(&mut app, "[A[B[B你 /mokkkk");
+    assert_eq!(app.handle_key(KeyCode::Enter, KeyModifiers::NONE), None);
+    assert_eq!(rx.try_recv().unwrap(), PickAnswer::Cancelled);
+}
+
 /// protects: Esc is an explicit cancel that answers `Cancelled`, and the next
 /// queued pick gets a fresh filter (no stale cursor or prefix). fails_when:
 /// Esc closes without answering (the command action would park forever) or a

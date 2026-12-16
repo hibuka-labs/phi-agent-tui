@@ -15,7 +15,7 @@ use std::time::SystemTime;
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind},
     execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode},
 };
 use ratatui::{
     Terminal,
@@ -26,6 +26,7 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
 };
 
+use crate::console_input;
 use crate::interaction::{AskOption, PickRow};
 use crate::shell::{SessionIo, SessionRow};
 use crate::theme::Theme;
@@ -84,7 +85,7 @@ pub fn show_picker_from_tui(
     execute!(stdout, LeaveAlternateScreen)?;
 
     let result = (|| {
-        enable_raw_mode()?;
+        console_input::enable_raw_mode()?;
         execute!(stdout, EnterAlternateScreen)?;
         let backend = CrosstermBackend::new(stdout);
         let mut terminal = Terminal::new(backend)?;
@@ -97,7 +98,7 @@ pub fn show_picker_from_tui(
     })();
 
     // Re-enter the caller's alternate screen.
-    enable_raw_mode()?;
+    console_input::enable_raw_mode()?;
     let mut stdout2 = io::stdout();
     execute!(stdout2, EnterAlternateScreen)?;
 
@@ -127,7 +128,7 @@ pub fn show_picker(
     }
 
     // Set up terminal.
-    enable_raw_mode()?;
+    console_input::enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);

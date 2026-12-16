@@ -37,7 +37,7 @@ use crossterm::{
         PushKeyboardEnhancementFlags,
     },
     execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode},
 };
 
 use phi_agent::{
@@ -52,6 +52,8 @@ use tokio::sync::mpsc;
 use super::app::{Action, App, TuiEvent};
 
 use super::child_results::{ChildResultRoute, ChildResultRouter};
+
+use super::console_input;
 
 use super::frame_log::{FrameLogs, PerfRow};
 
@@ -281,7 +283,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
     let mut resume_messages = resume_messages;
 
     // Terminal setup. The guard restores the terminal on any exit path.
-    enable_raw_mode()?;
+    console_input::enable_raw_mode()?;
 
     // Panic hook: restore the terminal (raw mode, mouse reporting, alternate
     // screen) BEFORE the default hook prints, or the panic text lands mid-frame

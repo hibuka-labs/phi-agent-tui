@@ -55,6 +55,14 @@ pub(super) async fn drain_input(
         batch.push(crossterm::event::read()?);
     }
     let crossterm_count = batch.len() as u32;
+    // Mouse-report fragment guard: some terminal stacks deliver SGR mouse
+    // reports (ESC[<Cb;Cx;CyM) as a burst of bare character key events once
+    // the report's ESC byte gets consumed, and the fragments would land in
+    // the composer as visible garbage ("[<35;72;30M…"). Strip whole reports
+    // and hold strong trailing prefixes until they complete or expire —
+    // before the batch is seen by anything else.
+    app.mouse_report_guard
+        .filter(&mut batch, Instant::now());
     let mut has_scroll = false;
     let mut has_key = false;
     let mut has_mouse = false;
