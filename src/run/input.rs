@@ -600,6 +600,10 @@ pub(super) async fn drain_input(
 /// through to a model turn mid-turn (that path would commit turn state from
 /// a send site — the phantom-state bug class), so a decline degrades to a
 /// system line. The claim slot is released once the action answers.
+///
+/// Every outcome lands one `tui: mid-turn command` line in the session log
+/// (a Steer-lane command never reaches the `submit -> run` line, so without
+/// these the pick and its answer were invisible to session forensics).
 fn try_mid_turn_command(
     app: &mut App,
     text: &str,
@@ -618,9 +622,16 @@ fn try_mid_turn_command(
         return false;
     };
     if !app.claim_mid_command(text) {
+        tracing::info!(
+            outcome = "refused",
+            reason = "already_running",
+            command = %text,
+            "tui: mid-turn command"
+        );
         app.set_notice("Command already running - one at a time");
         return true;
     }
+    tracing::info!(outcome = "ran", command = %text, "tui: mid-turn command");
     // The command runs now, so it echoes now (the classic lane echoes at
     // its flush send site instead).
     app.push_user(text);
@@ -651,6 +662,14 @@ fn try_mid_turn_command(
             ShellFlow::AnswerMarkdown(answer) => answer,
             ShellFlow::Unhandled => format!("/{name} declined the input"),
         };
+        // The answer summary (first line) is the forensics payload: for a
+        // `/model` pick it is the `Main model set to: X (was Y)` confirm.
+        tracing::info!(
+            outcome = "answered",
+            command = %input,
+            answer_head = %line.lines().next().unwrap_or_default(),
+            "tui: mid-turn command"
+        );
         let _ = event_tx.send(TuiEvent::SystemLine(line));
         claims.lock().unwrap().remove(&input);
     });
@@ -661,6 +680,7 @@ fn try_mid_turn_command(
 mod tests {
     use super::*;
     use crate::shell::CommandAction;
+    use std::sync::Mutex;
 
     fn spec(name: &str, mid_turn: bool, action: CommandAction) -> CommandSpec {
         CommandSpec {
@@ -761,6 +781,127 @@ mod tests {
         assert!(
             matches!(&ev, TuiEvent::SystemLine(s) if s == "/model declined the input"),
             "got {ev:?}"
+        );
+    }
+
+    // ── observability: every mid-turn outcome leaves one trace line ──
+
+    /// A field recorder for `tui: mid-turn command` events: keeps each event
+    /// as `"outcome|command|answer_head"`.
+    #[derive(Clone, Default)]
+    struct MidTurnLogProbe {
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl tracing::Subscriber for MidTurnLogProbe {
+        fn enabled(&self, _meta: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn register_callsite(
+            &self,
+            _meta: &'static tracing::Metadata<'_>,
+        ) -> tracing::subscriber::Interest {
+            // Always: the probe never gates, so the cached callsite interest
+            // stays deliverable however it gets combined.
+            tracing::subscriber::Interest::always()
+        }
+        fn new_span(&self, _attrs: &tracing::span::Attributes<'_>) -> tracing::Id {
+            tracing::Id::from_u64(1)
+        }
+        fn record(&self, _span: &tracing::Id, _values: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _span: &tracing::Id, _follows: &tracing::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            struct Grab(
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+            );
+            impl tracing::field::Visit for Grab {
+                fn record_debug(
+                    &mut self,
+                    field: &tracing::field::Field,
+                    value: &dyn std::fmt::Debug,
+                ) {
+                    let rendered = format!("{value:?}").trim_matches('"').to_string();
+                    match field.name() {
+                        "message" => self.0 = Some(rendered),
+                        "outcome" => self.1 = Some(rendered),
+                        "command" => self.2 = Some(rendered),
+                        "answer_head" => self.3 = Some(rendered),
+                        _ => {}
+                    }
+                }
+            }
+            let mut grab = Grab(None, None, None, None);
+            event.record(&mut grab);
+            let (Some(message), Some(outcome), Some(command)) = (grab.0, grab.1, grab.2) else {
+                return;
+            };
+            if !message.starts_with("tui: mid-turn command") {
+                return;
+            }
+            self.seen.lock().expect("probe lock").push(format!(
+                "{outcome}|{command}|{}",
+                grab.3.unwrap_or_default()
+            ));
+        }
+        fn enter(&self, _span: &tracing::Id) {}
+        fn exit(&self, _span: &tracing::Id) {}
+    }
+
+    /// protects: a Steer-lane command leaves its text and its answer summary
+    /// in the session log — without these lines a mid-turn `/model` pick and
+    /// its `Main model set to: X (was Y)` confirm are invisible to session
+    /// forensics (the lane never reaches the `submit -> run` line).
+    /// fails_when: any outcome (ran, refused, answered) ships without its
+    /// line, or one outcome logs twice. no_claim: the notice wording.
+    #[tokio::test]
+    async fn every_mid_turn_outcome_leaves_one_trace_line() {
+        let probe = MidTurnLogProbe::default();
+        let seen = Arc::clone(&probe.seen);
+        // Two registered dispatchers, both this probe (the paste probe's
+        // JustOne workaround): with only one, a parallel test registering
+        // its callsites under the no-op default poisons the global interest
+        // cache to `never`; with two the interest combines over the registry
+        // instead. The anchor stays live for the whole test.
+        let _registry_anchor = tracing::Dispatch::new(probe.clone());
+        let _guard = tracing::subscriber::set_default(probe.clone());
+        tracing::callsite::rebuild_interest_cache();
+
+        let mut app = App::new();
+        let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+        let commands = vec![spec(
+            "model",
+            true,
+            answer_action("Main model set to: gpt-4-turbo (was gpt-4)\n  saved to config.json"),
+        )];
+        assert!(try_mid_turn_command(
+            &mut app, "/model", &commands, &event_tx
+        ));
+        // No yield between the two calls: the claim is still held, so this
+        // hammered repeat is refused rather than spawned.
+        assert!(try_mid_turn_command(
+            &mut app, "/model", &commands, &event_tx
+        ));
+        assert!(
+            event_rx.try_recv().is_err(),
+            "the refused repeat spawns nothing"
+        );
+        let ev = event_rx.recv().await.expect("the first run answers");
+        assert!(
+            matches!(&ev, TuiEvent::SystemLine(s) if s.starts_with("Main model set to:")),
+            "got {ev:?}"
+        );
+
+        assert_eq!(
+            *seen.lock().expect("probe lock"),
+            vec![
+                "ran|/model|".to_string(),
+                "refused|/model|".to_string(),
+                "answered|/model|Main model set to: gpt-4-turbo (was gpt-4)".to_string(),
+            ],
+            "one line per outcome, in order, carrying the answer's first line"
         );
     }
 }
