@@ -101,7 +101,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         idx += 1;
     }
     let composer_area = chunks[idx];
-    render_composer(f, app, composer_area);
+    // Where the composer parks the REAL cursor (its caret) this frame — the
+    // screen-integrity probe compares this against what the terminal later
+    // reports; a mismatch is the grid drifting under the diff renderer.
+    let caret = render_composer(f, app, composer_area);
+    app.last_caret = caret;
     render_status(f, app, chunks[idx + 1]);
 
     if app.has_pending_approval() {
@@ -150,7 +154,13 @@ pub(super) fn render_image_chips(f: &mut Frame, app: &App, area: Rect, rows: &[S
     f.render_widget(Paragraph::new(lines), area);
 }
 
-pub(super) fn render_composer(f: &mut Frame, app: &App, area: Rect) {
+/// Render the composer band and return where the REAL terminal cursor was
+/// parked (its caret), or `None` when no caret row is on screen this frame.
+pub(super) fn render_composer(
+    f: &mut Frame,
+    app: &App,
+    area: Rect,
+) -> Option<ratatui::layout::Position> {
     let inner_height = area.height.saturating_sub(2) as usize; // top+bottom rules
     let inner_width = area.width as usize; // no side borders (Claude Code style)
     let prefix_w = 2usize; // "> " or "  "
@@ -252,9 +262,12 @@ pub(super) fn render_composer(f: &mut Frame, app: &App, area: Rect) {
         if visible_row < inner_height as u32 {
             let x = area.x + (caret_col as u16).min(area.width.saturating_sub(1));
             let y = area.y + 1 + visible_row as u16;
-            f.set_cursor_position((x, y));
+            let caret = ratatui::layout::Position { x, y };
+            f.set_cursor_position(caret);
+            return Some(caret);
         }
     }
+    None
 }
 
 /// The process-status line (Claude Code style) that sits between the

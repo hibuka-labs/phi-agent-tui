@@ -42,6 +42,7 @@ pub mod interaction;
 pub mod picker;
 pub mod render;
 pub mod run;
+pub mod screen_probe;
 mod scroll_guard;
 pub mod session_state;
 pub mod shell;

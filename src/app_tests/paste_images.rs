@@ -1,7 +1,7 @@
 //! The paste pipeline's App face: chips, the vision gate, the capture write,
 //! and the rescue that hands screenshots back.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::super::*;
 
@@ -221,4 +221,117 @@ fn image_labels_carry_the_capture_path() {
 fn image_labels_are_empty_without_pending_images() {
     let labels = crate::run::image_label_lines(&[]);
     assert_eq!(labels, "");
+}
+
+// ── observability: every paste outcome leaves one trace line ──
+
+/// A field recorder for `tui: paste image` events: keeps each event's
+/// `outcome` and `reason` fields as `"outcome"` / `"outcome:reason"`.
+#[derive(Clone, Default)]
+struct PasteLogProbe {
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+impl tracing::Subscriber for PasteLogProbe {
+    fn enabled(&self, _meta: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn register_callsite(
+        &self,
+        _meta: &'static tracing::Metadata<'_>,
+    ) -> tracing::subscriber::Interest {
+        // Always: the probe never gates, so the cached callsite interest
+        // stays deliverable however it gets combined.
+        tracing::subscriber::Interest::always()
+    }
+    fn new_span(&self, _attrs: &tracing::span::Attributes<'_>) -> tracing::Id {
+        tracing::Id::from_u64(1)
+    }
+    fn record(&self, _span: &tracing::Id, _values: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _span: &tracing::Id, _follows: &tracing::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Grab(Option<String>, Option<String>);
+        impl tracing::field::Visit for Grab {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                let rendered = format!("{value:?}").trim_matches('"').to_string();
+                match field.name() {
+                    "outcome" => self.0 = Some(rendered),
+                    "reason" => self.1 = Some(rendered),
+                    _ => {}
+                }
+            }
+        }
+        let mut grab = Grab(None, None);
+        event.record(&mut grab);
+        if let Some(outcome) = grab.0 {
+            let entry = match grab.1 {
+                Some(reason) => format!("{outcome}:{reason}"),
+                None => outcome,
+            };
+            self.seen.lock().expect("probe lock").push(entry);
+        }
+    }
+    fn enter(&self, _span: &tracing::Id) {}
+    fn exit(&self, _span: &tracing::Id) {}
+}
+
+/// protects: every paste outcome lands one `tui: paste image` line in the
+/// session log — a refused paste (vision gate, grab failure, capture
+/// failure) used to live only in the on-screen notice, which left session
+/// forensics with zero trace of the attempt. fails_when: any outcome ships
+/// without its trace line. no_claim: log wording beyond the outcome field.
+#[test]
+fn every_paste_outcome_leaves_a_trace_line() {
+    let probe = PasteLogProbe::default();
+    let seen = Arc::clone(&probe.seen);
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    // Two registered dispatchers, both this probe: with just one, tracing-core
+    // takes a callsite's interest from whatever dispatcher the *registering
+    // thread* has (its `Rebuilder::JustOne` shortcut), and a parallel test
+    // registering the callsite under the no-op default poisons the global
+    // cache to `never`. With two, the interest is combined over the registry
+    // instead — `always` ∧ `always` = `always` on every thread. The guard is
+    // held for the whole test so the second registration stays live.
+    let _registry_anchor = tracing::Dispatch::new(probe.clone());
+    tracing::subscriber::with_default(probe, || {
+        // Re-register every callsite so ones poisoned before this test
+        // started get the combined `always` too.
+        tracing::callsite::rebuild_interest_cache();
+        let mut app = App::new();
+        app.set_vision(Arc::new(|| Some(false)));
+        assert_eq!(
+            app.apply_pasted_image(Ok(Some(png_bytes(2, 2))), dir.path()),
+            PasteOutcome::Rejected
+        );
+        app.set_vision(Arc::new(|| Some(true)));
+        assert_eq!(
+            app.apply_pasted_image(Ok(Some(png_bytes(2, 2))), dir.path()),
+            PasteOutcome::Attached
+        );
+        assert_eq!(
+            app.apply_pasted_image(Ok(None), dir.path()),
+            PasteOutcome::NoImage
+        );
+        assert_eq!(
+            app.apply_pasted_image(Ok(Some(b"<html>not a picture</html>".to_vec())), dir.path()),
+            PasteOutcome::Rejected
+        );
+        assert_eq!(
+            app.apply_pasted_image(Err("boom".to_string()), dir.path()),
+            PasteOutcome::Rejected
+        );
+    });
+
+    assert_eq!(
+        *seen.lock().expect("probe lock"),
+        vec![
+            "rejected:model_without_vision".to_string(),
+            "attached".to_string(),
+            "no_image".to_string(),
+            "rejected:capture_failed".to_string(),
+            "rejected:grab_failed".to_string(),
+        ],
+        "one outcome line per paste attempt, in order, each reason named"
+    );
 }

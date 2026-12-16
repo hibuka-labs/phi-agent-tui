@@ -3,6 +3,7 @@
 mod batch3_visuals;
 mod block_preview;
 mod build_accounting;
+mod capture_backend;
 mod choice_popup;
 mod cjk_width;
 mod common;
@@ -17,6 +18,7 @@ mod process_rows_view;
 mod repro_copy;
 mod repro_copy2;
 mod row_face;
+mod screen_grid;
 mod selection_hit;
 mod selection_paint;
 mod snapshot_state;

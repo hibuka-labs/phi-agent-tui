@@ -40,6 +40,11 @@ pub(super) async fn pump(
     #[cfg(unix)] last_term_guard: &mut Instant,
     last_tips_check: &mut Instant,
     last_size: &mut (u16, u16),
+    // Screen-integrity probe: the product's opt-in flag + its once-a-second
+    // cursor-drift check (see `screen_probe` and the block near the heal
+    // section below).
+    screen_probe: bool,
+    last_screen_check: &mut Instant,
     agent_dead_announced: &mut bool,
     saw_scroll: &mut bool,
     user_msg_count: &mut usize,
@@ -529,6 +534,33 @@ pub(super) async fn pump(
             term_guard::reassert_raw_mode();
             terminal.clear()?;
             *dirty = true;
+        }
+    }
+
+    // Screen-integrity forensics (opt-in, 1 Hz, idle only): the renderer
+    // diffs, so a static band (the composer) that the terminal displaced — an
+    // autowrap, a scroll, a terminal-side redraw the app never sees — is never
+    // repainted; only Ctrl+L's `terminal.clear()` brings it back
+    // (20261210_52e9fd86). The app already parks the REAL cursor on the
+    // composer caret each frame; ask the terminal where the cursor actually is
+    // (`CSI 6n`) and compare. A row-or-more drift is the grid moving under
+    // the app. Findings go to the session log — we do NOT auto-repaint (the
+    // 2026-12-10 no-blind-remediation ruling); Ctrl+L stays the only repair.
+    //
+    // Idle-gated and key-gated: a DSR round-trip while keys are streaming
+    // would race the input drain, and only a settled screen is worth checking.
+    if screen_probe
+        && !*dirty
+        && crossterm_count == 0
+        && last_screen_check.elapsed() >= Duration::from_secs(1)
+        && let Some(expected) = app.last_caret
+    {
+        *last_screen_check = Instant::now();
+        let result = crate::screen_probe::check_cursor(expected);
+        if result.is_band_shift() {
+            tracing::warn!("{}", crate::screen_probe::format_result(result));
+        } else {
+            tracing::debug!("{}", crate::screen_probe::format_result(result));
         }
     }
 

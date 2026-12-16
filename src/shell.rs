@@ -644,6 +644,14 @@ pub struct ShellSpec {
     pub on_reopen: Option<ReopenHook>,
     /// Exit transcript replay mode.
     pub exit_dump: ExitDumpMode,
+    /// Screen-integrity forensics (default off). `true` = once a second while
+    /// idle, ask the terminal where the cursor is (`CSI 6n`) and compare it
+    /// with where the app last parked the composer caret; a drift means the
+    /// real grid moved under the diff renderer — the vanished-composer family
+    /// (20261210_52e9fd86). Findings go to the session log; the probe never
+    /// redraws on its own (Ctrl+L stays the only repaint, per the 2026-12-10
+    /// no-remediation ruling). Costs one DSR round-trip per second while armed.
+    pub screen_probe: bool,
 }
 
 /// Runtime live objects, handed in once through `run(spec, agent, handles)`

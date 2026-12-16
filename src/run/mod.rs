@@ -251,6 +251,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         scroll_arrow_guard,
         osc52,
         exit_dump: exit_dump_mode,
+        screen_probe,
     } = spec;
     let ShellHandles {
         session_state,
@@ -682,6 +683,9 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         let mut last_term_guard = Instant::now();
         // Last tips refresh re-check — drives the opportunistic pass below.
         let mut last_tips_check = Instant::now();
+        // Last screen-integrity probe — drives the 1 Hz cursor-drift check
+        // below (only when the product opted in via `ShellSpec.screen_probe`).
+        let mut last_screen_check = Instant::now();
         // Last size we know the buffers were resized to. The 1 Hz probe below
         // compares the REAL terminal size against this; autoresize alone is
         // not enough because it resizes buffers without clearing the screen.
@@ -734,6 +738,8 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                 &mut last_term_guard,
                 &mut last_tips_check,
                 &mut last_size,
+                screen_probe,
+                &mut last_screen_check,
                 &mut agent_dead_announced,
                 &mut saw_scroll,
                 &mut user_msg_count,
