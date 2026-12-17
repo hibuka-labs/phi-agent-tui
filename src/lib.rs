@@ -65,6 +65,7 @@ pub use interact_slot::{CancelSource, InteractSlot};
 pub use interaction::{
     AskAnswer, AskItem, AskOption, LiveInteractionChannel, PickAnswer, PickItem, PickRow,
 };
+pub use run::headless::{HeadlessFinish, HeadlessOutcome, run_headless};
 pub use run::run;
 pub use shell::{
     ApprovalCopy, CommandAction, CommandFuture, CommandSpec, ConsentProbe, CopyFacts, CopyFlag,

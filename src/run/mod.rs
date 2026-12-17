@@ -7,6 +7,8 @@
 //! Input and events meet only through the channel — no shared mutable state.
 
 mod agent_loop;
+mod bookkeeping;
+pub mod headless;
 mod input;
 mod notices;
 mod pump;
@@ -16,7 +18,7 @@ mod resume_replay;
 mod tests;
 
 #[allow(unused_imports)]
-pub(super) use {agent_loop::*, input::*, notices::*, pump::*, resume_replay::*};
+pub(super) use {agent_loop::*, bookkeeping::*, input::*, notices::*, pump::*, resume_replay::*};
 
 use std::io;
 
@@ -40,7 +42,7 @@ use crossterm::{
 
 use phi_agent::{
     AgentResult, ChatMessage, ChildResultEvent, PhiAgent, RunOutcome, RuntimeEvent, SessionContext,
-    SessionId, persist_window_messages, read_session_title, save_turn_log,
+    SessionId, read_session_title,
 };
 
 use ratatui::{Terminal, backend::CrosstermBackend, layout::Rect};

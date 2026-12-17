@@ -331,18 +331,15 @@ pub(super) async fn agent_loop(
                 // Persist regardless of success (matches the REPL behavior).
                 // The log records the original command, never the skill body.
                 let turn_events_vec = turn_events.lock().unwrap().clone();
-                if let Err(e) =
-                    save_turn_log(&session_ctx, turn_number, &turn_events_vec, &original_input)
-                {
-                    tracing::warn!(error = %e, "failed to save turn log");
-                }
-
-                // Snapshot current window messages for resume support.
-                if let Ok(msgs) = agent.runtime().get_messages(&session).await
-                    && let Err(e) = persist_window_messages(&session_ctx.session_dir, &msgs)
-                {
-                    tracing::warn!(error = %e, "failed to persist window messages");
-                }
+                persist_turn(
+                    &agent,
+                    &session,
+                    &session_ctx,
+                    turn_number,
+                    &turn_events_vec,
+                    &original_input,
+                )
+                .await;
 
                 // Post-turn telemetry: model-triggered skill events (recorded
                 // during the turn) can't go into turn.custom (the on_turn_end
