@@ -200,7 +200,8 @@ fn purpose_rides_its_own_row_under_the_call() {
 /// only visible argument (payload tools: code_cell's cell code never inlines)
 /// it stays on the call row, so the call never renders as a bare title above
 /// a caption. fails_when: the split over-fires and drops a lone purpose under
-/// the row. why_new=the split's off-switch.
+/// the row. why_new=the split's off-switch. The merged label face
+/// (2026-12-18): code_cell's phrase is the cell's own `purpose`.
 #[test]
 fn a_purpose_alone_stays_on_the_call_row() {
     let mut app = App::new();
@@ -209,7 +210,6 @@ fn a_purpose_alone_stays_on_the_call_row() {
         "code_cell",
         serde_json::json!({
             "cells": [{"purpose": "why the cell runs", "code": "print(1)"}],
-            "purpose": "统计今天各文件上传完成情况",
         }),
     )));
     let text = snapshot_text(&mut app, 100, 20);
@@ -219,7 +219,7 @@ fn a_purpose_alone_stays_on_the_call_row() {
         .position(|l| l.contains("code_cell"))
         .expect("call row missing");
     assert!(
-        lines[i].contains("purpose 统计今天各文件上传完成情况"),
+        lines[i].contains("purpose why the cell runs"),
         "the lone purpose stays on the call row: {}",
         lines[i]
     );
@@ -229,4 +229,26 @@ fn a_purpose_alone_stays_on_the_call_row() {
             "no caption row under a lone purpose: {next}"
         );
     }
+}
+
+/// protects: code_cell's merged label face (2026-12-18) — the row's phrase
+/// reads off the cell, legacy `intent` alias included. fails_when: the row
+/// goes anonymous on the merged face or drops the alias.
+#[test]
+fn a_code_cell_row_reads_the_label_off_the_cell() {
+    let mut app = App::new();
+    app.push_system("start");
+    app.handle_event(TuiEvent::Runtime(started(
+        "code_cell",
+        serde_json::json!({"cells": [{"intent": "legacy label", "code": "print(1)"}]}),
+    )));
+    let text = snapshot_text(&mut app, 100, 20);
+    let row = text
+        .lines()
+        .find(|l| l.contains("code_cell"))
+        .expect("call row missing");
+    assert!(
+        row.contains("purpose legacy label"),
+        "the alias still labels the row: {row}"
+    );
 }
