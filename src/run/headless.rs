@@ -174,6 +174,10 @@ pub async fn run_headless(
     )
     .await;
 
+    // Data, not logs: drain the async journal before the run's verdict is
+    // written — the result JSON must never outlive its own evidence.
+    phi_agent::journal::global().flush();
+
     // Finalize and persist the session metrics.
     telemetry.shutdown().await;
     let metrics_outcome = match &result {

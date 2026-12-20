@@ -6,7 +6,7 @@
 //! on-disk shape the same whichever way the session was driven.
 
 use phi_agent::{
-    PhiAgent, RuntimeEvent, SessionContext, SessionId, persist_window_messages, save_turn_log,
+    PhiAgent, RuntimeEvent, SessionContext, SessionId, save_turn_log,
 };
 
 /// Write the turn's event log and the current window snapshot.
@@ -21,14 +21,30 @@ pub(crate) async fn persist_turn(
     events: &[RuntimeEvent],
     user_input: &str,
 ) {
-    if let Err(e) = save_turn_log(session_ctx, turn_number, events, user_input) {
-        tracing::warn!(error = %e, "failed to save turn log");
+    // Data, not logs — the writes ride the async journal so the agent loop
+    // never blocks on fsync. Integrity discards (rare) keep the sync path:
+    // their evidence artifact has side effects the journal cannot carry.
+    let integrity = events
+        .iter()
+        .any(|e| matches!(e, RuntimeEvent::IntegrityDiscard { .. }));
+    if integrity {
+        if let Err(e) = save_turn_log(session_ctx, turn_number, events, user_input) {
+            tracing::warn!(error = %e, "failed to save turn log");
+        }
+    } else {
+        let body = phi_agent::event_log::turn_log_body(turn_number, events, user_input);
+        let path = session_ctx.turn_path(turn_number as usize);
+        phi_agent::journal::global().append(&path.display().to_string(), body);
     }
 
     // Snapshot current window messages for resume support.
-    if let Ok(msgs) = agent.runtime().get_messages(session).await
-        && let Err(e) = persist_window_messages(&session_ctx.session_dir, &msgs)
-    {
-        tracing::warn!(error = %e, "failed to persist window messages");
+    if let Ok(msgs) = agent.runtime().get_messages(session).await {
+        match phi_agent::session::messages_jsonl_body(&msgs) {
+            Ok(body) => {
+                let path = session_ctx.session_dir.join("messages.jsonl");
+                phi_agent::journal::global().snapshot(&path.display().to_string(), body);
+            }
+            Err(e) => tracing::warn!(error = %e, "failed to serialize window messages"),
+        }
     }
 }
