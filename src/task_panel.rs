@@ -330,7 +330,7 @@ impl App {
         };
 
         // Consume-based GC with a 30-min fallback TTL (issue #35): entries
-        // are swept once `task_output` has taken their output, or 30 min
+        // are swept once `TaskOutput` has taken their output, or 30 min
         // after finish — whichever comes first. Never the old 5-min clock
         // that raced the wake's delivery.
         let gc_ttl = Duration::from_secs(1800);
@@ -786,7 +786,7 @@ impl App {
     /// Status-strip text for tool calls whose arguments are still streaming
     /// in — the calls themselves only materialize when the turn's stream
     /// drains, so this is what the user sees during that window (session
-    /// 20261006_9264ba3e: four `spawn_agent` briefs, ~3.2K chars, ~25 s of
+    /// 20261006_9264ba3e: four `SpawnAgent` briefs, ~3.2K chars, ~25 s of
     /// visible nothing). `None` while no draft is pending.
     pub(crate) fn draft_status_text(&self) -> Option<String> {
         if self.tool_drafts.is_empty() {

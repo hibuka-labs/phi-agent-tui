@@ -526,7 +526,7 @@ pub type ReopenHook = Arc<dyn Fn() -> TaskFuture<()> + Send + Sync>;
 pub struct SessionBoot {
     /// Tools registered for this session (product core).
     pub tools: Vec<Arc<dyn Tool>>,
-    /// The picker queue (the `ask_user` tool's receiver) — `None` = no asks.
+    /// The picker queue (the `AskUser` tool's receiver) — `None` = no asks.
     pub ask_rx: Option<mpsc::UnboundedReceiver<AskItem>>,
     /// The product panel's consent prompts — same popup face as approvals.
     pub consent_rx: Option<mpsc::UnboundedReceiver<ApprovalItem>>,
@@ -695,7 +695,7 @@ mod tests {
     fn command_matches_the_whole_first_word_only() {
         let s = spec("tools");
         assert!(s.matches("/tools"));
-        assert!(s.matches("/tools off tool_register"));
+        assert!(s.matches("/tools off ToolRegister"));
         assert!(s.matches("  /tools  "));
         assert!(s.matches("/tools\tx"));
         // The name must be the whole first word, never a prefix of one —

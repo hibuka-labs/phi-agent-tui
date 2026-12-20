@@ -356,7 +356,7 @@ fn spawn_agent_invocation_line_is_compacted() {
     .to_string();
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "spawn_agent".to_string(),
+        tool_name: "SpawnAgent".to_string(),
         args_json: args,
         agent_id: None,
         trace_id: None,
@@ -364,7 +364,7 @@ fn spawn_agent_invocation_line_is_compacted() {
     let last = app.transcript.output.last().unwrap();
     assert!(
         last.text
-            .starts_with("* spawn_agent analyze-pi - 分析 /Users/me/pi 工程的 agent 循环"),
+            .starts_with("* SpawnAgent analyze-pi - 分析 /Users/me/pi 工程的 agent 循环"),
         "got: {}",
         last.text
     );
@@ -385,7 +385,7 @@ fn tool_args_drop_schema_default_noise() {
         r#"{"background":false,"command":"cargo build","timeout_ms":120000,"working_dir":"/work"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "list_files",
+        "ListFiles",
         r#"{"limit":500,"path":".","recursive":false}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
@@ -402,7 +402,7 @@ fn tool_args_drop_schema_default_noise() {
         texts,
         vec![
             "* execute_command  cargo build",
-            "* list_files",
+            "* ListFiles",
             "* read_file  main.rs",
         ]
     );
@@ -422,7 +422,7 @@ fn tool_args_keep_non_default_choices() {
         r#"{"background":true,"command":"vite","timeout_ms":0}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "list_files",
+        "ListFiles",
         r#"{"limit":50,"path":"src","recursive":true}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
@@ -440,7 +440,7 @@ fn tool_args_keep_non_default_choices() {
         vec![
             "* execute_command  npm run dev  background  timeout=5m",
             "* execute_command  vite  background",
-            "* list_files  limit=50  src  recursive",
+            "* ListFiles  limit=50  src  recursive",
             "* read_file  main.rs from L11 to L60",
         ]
     );
@@ -452,16 +452,16 @@ fn tool_args_humanize_durations_and_flags() {
     // Durations speak the unit a human would say; set flags are the bare
     // adjective they are.
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "task_output",
+        "TaskOutput",
         r#"{"task_id":"bg_84bb8d8c","timeout_ms":180000,"wait":true}"#,
     )));
     // Sub-minute and odd milliseconds keep the honest `ms`/`s` spelling.
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "task_output",
+        "TaskOutput",
         r#"{"task_id":"bg_1","timeout_ms":12000}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "task_output",
+        "TaskOutput",
         r#"{"task_id":"bg_2","timeout_ms":500}"#,
     )));
     let texts: Vec<&str> = app
@@ -473,9 +473,9 @@ fn tool_args_humanize_durations_and_flags() {
     assert_eq!(
         texts,
         vec![
-            "* task_output  bg_84bb8d8c  timeout=3m  wait",
-            "* task_output  bg_1  timeout=12s",
-            "* task_output  bg_2  timeout=500ms",
+            "* TaskOutput  bg_84bb8d8c  timeout=3m  wait",
+            "* TaskOutput  bg_1  timeout=12s",
+            "* TaskOutput  bg_2  timeout=500ms",
         ]
     );
 }
@@ -558,7 +558,7 @@ fn parallel_settle_pairs_by_tool_name() {
         r#"{"command":"echo feed"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "task_output",
+        "TaskOutput",
         r#"{"task_id":"bg_1"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(

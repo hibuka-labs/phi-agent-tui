@@ -39,12 +39,12 @@ fn liveness_app() -> App {
     )));
     app.handle_event(TuiEvent::Runtime(finished("edit_file", "done", false)));
     app.handle_event(TuiEvent::Runtime(started(
-        "memory_delete",
+        "Memory",
         serde_json::json!({"key": "stale"}),
     )));
-    app.handle_event(TuiEvent::Runtime(finished("memory_delete", "denied", true)));
+    app.handle_event(TuiEvent::Runtime(finished("Memory", "denied", true)));
     app.handle_event(TuiEvent::Runtime(started(
-        "list_files",
+        "ListFiles",
         serde_json::json!({"path": "src/"}),
     )));
     app
@@ -67,20 +67,20 @@ fn name_run(runs: &[(String, ratatui::style::Color)], needle: &str) -> ratatui::
 fn settled_rows_recede_and_running_rows_stay_lit() {
     let mut app = liveness_app();
     let settled = snapshot_row_colors(&mut app, 110, 24, "edit_file");
-    let denied = snapshot_row_colors(&mut app, 110, 24, "memory_delete");
-    let running = snapshot_row_colors(&mut app, 110, 24, "list_files");
+    let denied = snapshot_row_colors(&mut app, 110, 24, "Memory");
+    let running = snapshot_row_colors(&mut app, 110, 24, "ListFiles");
     assert_eq!(
         name_run(&settled, "edit_file"),
         ratatui::style::Color::Reset,
         "settled drops the running hue: {settled:?}"
     );
     assert_eq!(
-        name_run(&running, "list_files"),
+        name_run(&running, "ListFiles"),
         ratatui::style::Color::Cyan,
         "running stays lit: {running:?}"
     );
     assert_eq!(
-        name_run(&denied, "memory_delete"),
+        name_run(&denied, "Memory"),
         ratatui::style::Color::Red,
         "a failure stays loud: {denied:?}"
     );

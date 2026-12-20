@@ -42,7 +42,7 @@ impl InteractSlot {
         }
     }
 
-    /// Bind this session's picker queue (the `ask_user` tool's sender).
+    /// Bind this session's picker queue (the `AskUser` tool's sender).
     /// Called once per session iteration; re-arming swaps the queue.
     pub fn arm(&self, ask_tx: mpsc::UnboundedSender<AskItem>) {
         *self.ask.lock().expect("interact slot lock") = Some(ask_tx);

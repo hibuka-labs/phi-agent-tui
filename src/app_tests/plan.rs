@@ -104,13 +104,13 @@ fn plan_renders_explanation() {
 #[test]
 fn update_plan_tool_result_line_is_suppressed() {
     let mut app = App::new();
-    app.handle_event(TuiEvent::Runtime(tool_started("update_plan")));
-    app.handle_event(TuiEvent::Runtime(tool_finished("update_plan", false)));
+    app.handle_event(TuiEvent::Runtime(tool_started("UpdatePlan")));
+    app.handle_event(TuiEvent::Runtime(tool_finished("UpdatePlan", false)));
     assert!(
         !app.transcript
             .output
             .iter()
-            .any(|l| l.text.contains("update_plan"))
+            .any(|l| l.text.contains("UpdatePlan"))
     );
 }
 

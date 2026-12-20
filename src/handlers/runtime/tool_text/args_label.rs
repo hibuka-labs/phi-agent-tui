@@ -27,8 +27,8 @@ const FALSE_DEFAULT_FLAGS: &[(&str, &str)] = &[
     ("execute_command", "background"),
     ("history_list_items", "recent_first"),
     ("history_list_windows", "recent_first"),
-    ("list_files", "recursive"),
-    ("task_output", "wait"),
+    ("ListFiles", "recursive"),
+    ("TaskOutput", "wait"),
     ("write_file", "overwrite"),
 ];
 
@@ -41,14 +41,14 @@ const DEFAULT_NUMBERS: &[(&str, &str, u64)] = &[
     ("history_read_item", "limit_chars", 3_000),
     ("history_read_item", "offset_chars", 0),
     ("history_search_contents", "limit", 10),
-    ("list_files", "limit", 500),
+    ("ListFiles", "limit", 500),
     ("notes_list_files", "max_results", 50),
-    ("notes_read", "start_line", 1),
+    ("NotesRead", "start_line", 1),
     ("notes_search_contents", "max_files", 20),
     ("notes_search_contents", "max_matches", 5),
     ("read_file", "limit", 2_000),
     ("search", "max_results", 20),
-    ("task_output", "timeout_ms", 120_000),
+    ("TaskOutput", "timeout_ms", 120_000),
 ];
 
 /// The schema default for `(tool_name, key)`, when the knob has one.
@@ -91,7 +91,7 @@ fn is_default_noise(
         serde_json::Value::String(s) => match (tool_name, key) {
             // "Wherever the tool already is": the workspace the process runs
             // in, spelled absolute or as `.`.
-            ("execute_command", "working_dir") | ("list_files", "path") | ("search", "path") => {
+            ("execute_command", "working_dir") | ("ListFiles", "path") | ("search", "path") => {
                 let s = s.trim();
                 s == "." || std::path::Path::new(s) == workspace_root
             }

@@ -169,10 +169,10 @@ impl App {
                         is_finished: false,
                     });
                 }
-                // `update_plan` renders as a plan block (see `PlanUpdated`), so both
+                // `UpdatePlan` renders as a plan block (see `PlanUpdated`), so both
                 // its invocation line (raw JSON args) and result line are noise —
                 // suppress them. Its status transition is still applied.
-                if tool_name != "update_plan" {
+                if tool_name != "UpdatePlan" {
                     // Retain the call's args so its row can be redrawn with the
                     // rtk-rewritten command when the result lands (see the
                     // `ActionFinished` arm): the rewrite is reported on the
@@ -331,10 +331,10 @@ impl App {
                     }
                 }
 
-                // `update_plan` renders as a plan block (see `PlanUpdated`), so its
+                // `UpdatePlan` renders as a plan block (see `PlanUpdated`), so its
                 // tool-result line is redundant — suppress it. Everything else
                 // still finalizes the tool-progress state.
-                if tool_name != "update_plan" {
+                if tool_name != "UpdatePlan" {
                     let (text, kind, detail) = if denied {
                         (
                             format!("  {prefix}⛔ {tool_name} denied"),

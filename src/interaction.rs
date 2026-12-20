@@ -89,7 +89,7 @@ pub struct LiveInteractionChannel {
 
 impl LiveInteractionChannel {
     /// Wire to the product's approval gate and the picker queue
-    /// (the `ask_user` tool's sender, or whatever builds [`AskItem`]s).
+    /// (the `AskUser` tool's sender, or whatever builds [`AskItem`]s).
     pub fn new(gate: Arc<dyn ApprovalHandler>, ask_tx: mpsc::UnboundedSender<AskItem>) -> Self {
         Self { gate, ask_tx }
     }

@@ -41,7 +41,7 @@ pub(super) fn notice_line(source: &str, text: &str) -> String {
 ///   "what shape, how big", so it rides the preview ladder. If the call turns
 ///   out to be an overwrite, [`crate::app::App::handle_runtime`] swaps this for a
 ///   real old→new diff — an overwrite *is* a transformation.
-/// - `spawn_agent` → [`LineDetail::Folded`] holding the task brief. Also an
+/// - `SpawnAgent` → [`LineDetail::Folded`] holding the task brief. Also an
 ///   artifact (a briefing, not a change): the row keeps a gist of the head,
 ///   the brief rides the ladder, whole.
 /// - `execute_command` → [`LineDetail::Folded`] holding the command, but only
@@ -60,10 +60,10 @@ pub(super) fn build_tool_detail(
             return None;
         }
     };
-    // `spawn_agent` → the task brief. An artifact like written content: what
+    // `SpawnAgent` → the task brief. An artifact like written content: what
     // matters at a glance is "who, roughly what", so the invocation row keeps
     // the gist and the brief rides the preview ladder, whole.
-    if tool_name == "spawn_agent" {
+    if tool_name == "SpawnAgent" {
         let task = args.get("task").and_then(|v| v.as_str())?;
         if task.is_empty() {
             return None;
@@ -175,7 +175,7 @@ pub(super) fn tool_invocation_text(
     max_cols: usize,
     workspace_root: &std::path::Path,
 ) -> String {
-    if tool_name == "spawn_agent" {
+    if tool_name == "SpawnAgent" {
         return spawn_invocation_text(args_json, prefix)
             .unwrap_or_else(|| format!("{prefix}{tool_name}"));
     }
@@ -259,7 +259,7 @@ pub(super) fn rewritten_shell_invocation(
     Some((format!("* {body}"), detail))
 }
 
-/// Budget for the task gist on a `spawn_agent` invocation line, and for the
+/// Budget for the task gist on a `SpawnAgent` invocation line, and for the
 /// outcome message on its result line.
 ///
 /// **Not** the terminal width: the gist is a label, and a label that
@@ -282,7 +282,7 @@ fn spawn_task_head(task: &str) -> (String, MetaHead) {
     (gist, meta_head)
 }
 
-/// Compact invocation text for `spawn_agent`: `spawn_agent <name> - <task
+/// Compact invocation text for `SpawnAgent`: `spawn_agent <name> - <task
 /// gist>`. The raw args JSON is a multi-KB dump (the full self-contained
 /// task text) — in session 20260904_e6612477 its invisible tail was the dead
 /// air of a 20 s LLM call. Name + one task line is all the transcript needs;
@@ -294,13 +294,13 @@ fn spawn_invocation_text(args_json: &str, prefix: &str) -> Option<String> {
     let task = args.get("task").and_then(|v| v.as_str()).unwrap_or("");
     let (gist, _) = spawn_task_head(task);
     Some(if gist.is_empty() {
-        format!("{prefix}spawn_agent {name}")
+        format!("{prefix}SpawnAgent {name}")
     } else {
-        format!("{prefix}spawn_agent {name} - {gist}")
+        format!("{prefix}SpawnAgent {name} - {gist}")
     })
 }
 
-/// Human label for a `spawn_agent` result.
+/// Human label for a `SpawnAgent` result.
 ///
 /// The tool answers with structured JSON (`{"agent_path":…,"message":…}`),
 /// and a raw JSON row is a machine dump where the transcript wants a fact:
@@ -348,7 +348,7 @@ pub(super) fn spawn_result_label(summary: &str) -> Option<String> {
 /// The tool answers with structured JSON
 /// (`{"background":true,"task_id":…,"message":…}`), and the fact the row
 /// exists for is which task id now owns the command — the task panel and
-/// `task_output` are keyed on it. The raw result (with the tool's own
+/// `TaskOutput` are keyed on it. The raw result (with the tool's own
 /// `message`) rides the fold.
 ///
 /// `None` when the summary is not that shape → the generic head/meta path.
@@ -425,7 +425,7 @@ pub(super) fn settle_tool_call(
     // information: the call's block (the contiguous tool-row run around it)
     // is all one tool — a name repeated there echoes the rows above — and
     // no prose separates the call from where the result lands. A mixed block
-    // (parallel `execute_command` + `task_output`) keeps the name on every
+    // (parallel `execute_command` + `TaskOutput`) keeps the name on every
     // result: it is the only attribution the interleaved rows leave.
     let mut block_start = idx;
     while block_start > 0
@@ -525,7 +525,7 @@ pub(super) fn conclusion_label(tool: &str, summary: &str) -> Option<String> {
             ))
         }
         // `Listing '.' (19 files, 20 dirs):`
-        "list_files" => {
+        "ListFiles" => {
             let rest = head.strip_prefix("Listing ")?;
             let (path, tail) = rest.split_once(" (")?;
             let n = tail.split_once(" files")?.0.parse::<u64>().ok()?;
@@ -536,7 +536,7 @@ pub(super) fn conclusion_label(tool: &str, summary: &str) -> Option<String> {
             ))
         }
         // `Repository layout (1 module, 126 files):`
-        "repo_map" => {
+        "RepoMap" => {
             let tail = head
                 .strip_prefix("Repository layout (")?
                 .strip_suffix("):")?;
@@ -584,11 +584,11 @@ mod conclusion_label_tests {
             Some("found 20 matches (VerifyGate|ledger)".to_string())
         );
         assert_eq!(
-            conclusion_label("list_files", "Listing '.' (19 files, 20 dirs):\n  .git/"),
+            conclusion_label("ListFiles", "Listing '.' (19 files, 20 dirs):\n  .git/"),
             Some("listed 19 files (.)".to_string())
         );
         assert_eq!(
-            conclusion_label("repo_map", "Repository layout (1 module, 126 files):\n  ./"),
+            conclusion_label("RepoMap", "Repository layout (1 module, 126 files):\n  ./"),
             Some("repo map (1 module, 126 files)".to_string())
         );
     }
@@ -599,11 +599,11 @@ mod conclusion_label_tests {
     #[test]
     fn unknown_heads_fall_back() {
         assert_eq!(
-            conclusion_label("diagnostics", "No LSP server is registered"),
+            conclusion_label("Diagnostics", "No LSP server is registered"),
             None
         );
         assert_eq!(conclusion_label("read_file", "weird shape here"), None);
-        assert_eq!(conclusion_label("task_output", "any text"), None);
+        assert_eq!(conclusion_label("TaskOutput", "any text"), None);
     }
 }
 

@@ -963,7 +963,7 @@ fn writing_hint_suppressed_for_fresh_tool_or_inflight_or_done() {
     // In-flight tool: `→ tool` is more accurate than the hint, however long.
     let mut inflight = mock_sub_agent("pi", SubAgentStatus::Running);
     inflight.events.push(ToolEvent {
-        tool_name: "repo_map".to_string(),
+        tool_name: "RepoMap".to_string(),
         summary: String::new(),
         is_finished: false,
     });

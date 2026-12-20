@@ -225,7 +225,7 @@ pub(super) fn render_approval_popup(f: &mut Frame, app: &App) {
     );
 }
 
-/// A centered modal popup for a pending `ask_user` question — the same window
+/// A centered modal popup for a pending `AskUser` question — the same window
 /// language as the approval popup: the transcript stays visible underneath,
 /// the box sizes to its content (clamped to the terminal), and the way out is
 /// on reserved footer rows so a long question can never crowd it off screen.

@@ -21,16 +21,16 @@ fn draft(index: usize, name: &str, args_len: usize, count: usize) -> RuntimeEven
 #[test]
 fn tool_call_drafts_narrate_writing_and_clear_when_calls_materialize() {
     let mut app = App::new();
-    app.handle_event(TuiEvent::Runtime(draft(0, "spawn_agent", 881, 1)));
+    app.handle_event(TuiEvent::Runtime(draft(0, "SpawnAgent", 881, 1)));
     assert!(app.is_active(), "a draft is a busy signal");
     let line = app.status_line();
     assert!(
-        line.contains("writing spawn_agent (881 chars)..."),
+        line.contains("writing SpawnAgent (881 chars)..."),
         "got: {line}"
     );
 
     // A second parallel draft → plural form, summed chars.
-    app.handle_event(TuiEvent::Runtime(draft(1, "spawn_agent", 400, 2)));
+    app.handle_event(TuiEvent::Runtime(draft(1, "SpawnAgent", 400, 2)));
     let line = app.status_line();
     assert!(
         line.contains("writing 2 tool calls (1281 chars)..."),
@@ -38,7 +38,7 @@ fn tool_call_drafts_narrate_writing_and_clear_when_calls_materialize() {
     );
 
     // The calls materializing (stream drained) ends the drafting window.
-    app.handle_event(TuiEvent::Runtime(tool_started("spawn_agent")));
+    app.handle_event(TuiEvent::Runtime(tool_started("SpawnAgent")));
     assert!(
         app.tool_drafts.is_empty(),
         "materialized calls clear drafts"
@@ -50,7 +50,7 @@ fn tool_call_drafts_narrate_writing_and_clear_when_calls_materialize() {
 #[test]
 fn tool_call_drafts_clear_on_turn_end() {
     let mut app = App::new();
-    app.handle_event(TuiEvent::Runtime(draft(0, "spawn_agent", 12, 1)));
+    app.handle_event(TuiEvent::Runtime(draft(0, "SpawnAgent", 12, 1)));
     app.handle_event(TuiEvent::Runtime(run_finished(None)));
     assert!(
         app.tool_drafts.is_empty(),
@@ -77,7 +77,7 @@ fn child_tool_drafts_never_touch_root_state() {
 
     // A root draft survives a child's call materializing (the root's calls
     // materialize together only after the root's own stream drains).
-    app.handle_event(TuiEvent::Runtime(draft(0, "spawn_agent", 32, 1)));
+    app.handle_event(TuiEvent::Runtime(draft(0, "SpawnAgent", 32, 1)));
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
         tool_name: "read_file".to_string(),
@@ -100,14 +100,14 @@ fn spawn_task_brief_rides_the_preview_ladder() {
     let task = "看一眼 pi 的 agent 循环\n然后还要看工具系统\n报告带文件行号";
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "spawn_agent".to_string(),
+        tool_name: "SpawnAgent".to_string(),
         args_json: serde_json::json!({"task_name": "analyze-pi", "task": task}).to_string(),
         agent_id: None,
         trace_id: None,
     }));
     let last = app.transcript.output.last().unwrap();
     assert!(
-        last.text.starts_with("* spawn_agent analyze-pi - "),
+        last.text.starts_with("* SpawnAgent analyze-pi - "),
         "got: {}",
         last.text
     );
@@ -130,7 +130,7 @@ fn spawn_task_head_is_abbreviated_when_the_first_line_is_long() {
     let task = format!("{head}\n第二行");
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "spawn_agent".to_string(),
+        tool_name: "SpawnAgent".to_string(),
         args_json: serde_json::json!({"task_name": "analyze-pi", "task": task}).to_string(),
         agent_id: None,
         trace_id: None,
@@ -154,7 +154,7 @@ fn spawn_result_is_humanized_with_raw_preserved() {
     let mut app = App::new();
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "spawn_agent".to_string(),
+        tool_name: "SpawnAgent".to_string(),
         args_json: serde_json::json!({"task_name": "analyze-pi", "task": "看看 pi"}).to_string(),
         agent_id: None,
         trace_id: None,
@@ -166,7 +166,7 @@ fn spawn_result_is_humanized_with_raw_preserved() {
     .to_string();
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
         session_id: SessionId::new(1),
-        tool_name: "spawn_agent".to_string(),
+        tool_name: "SpawnAgent".to_string(),
         summary: summary.clone(),
         agent_id: None,
         trace_id: None,
@@ -197,7 +197,7 @@ fn spawn_result_label_keeps_recycled_and_degraded_facts() {
     let spawn = |app: &mut App| {
         app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
             session_id: SessionId::new(1),
-            tool_name: "spawn_agent".to_string(),
+            tool_name: "SpawnAgent".to_string(),
             args_json: serde_json::json!({"task_name": "t", "task": "x"}).to_string(),
             agent_id: None,
             trace_id: None,
@@ -206,7 +206,7 @@ fn spawn_result_label_keeps_recycled_and_degraded_facts() {
     let finish = |app: &mut App, message: &str| {
         app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
             session_id: SessionId::new(1),
-            tool_name: "spawn_agent".to_string(),
+            tool_name: "SpawnAgent".to_string(),
             summary: serde_json::json!({"agent_path": "root/t", "message": message}).to_string(),
             agent_id: None,
             trace_id: None,
@@ -244,7 +244,7 @@ fn background_start_result_is_humanized_with_raw_preserved() {
     let summary = serde_json::json!({
         "background": true,
         "task_id": "bg_ab12cd34",
-        "message": "Command started in background. Use task_output to check."
+        "message": "Command started in background. Use TaskOutput to check."
     })
     .to_string();
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {

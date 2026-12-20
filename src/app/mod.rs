@@ -126,7 +126,7 @@ pub struct BackgroundTaskEntry {
     /// in the router's tracked state, past registry GC (`phi_agent::bg_wake`,
     /// issue #35); the report-once debt lives there too, not on this entry.
     pub output_tail: String,
-    /// Whether `task_output` already returned this task's terminal output.
+    /// Whether `TaskOutput` already returned this task's terminal output.
     /// Consumed tasks' registry entries are GC-eligible immediately; the wake
     /// still reports them (from its tail copy), it just won't ask for a fetch.
     pub consumed: bool,
@@ -460,7 +460,7 @@ pub struct App {
     pub viewport: Viewport,
     /// Pending approval requests (front = the popup currently shown).
     pub approval_queue: VecDeque<ApprovalItem>,
-    /// Pending `ask_user` questions (front = the popup currently shown).
+    /// Pending `AskUser` questions (front = the popup currently shown).
     /// Same one-at-a-time queue shape as approvals: the tool is parked on its
     /// oneshot until the user picks or skips, and the transcript stays visible
     /// behind the window — the question is a popup, never a screen takeover.
@@ -504,7 +504,7 @@ pub struct App {
     /// choice here; Enter commits it. Esc does nothing (an IME cancel sends
     /// Esc). Cleared whenever the front prompt changes.
     pub(crate) approval_selection: Option<ApprovalDecision>,
-    /// Cursor row of the ask popup (`ask_user`). Unlike the approval letter
+    /// Cursor row of the ask popup (`AskUser`). Unlike the approval letter
     /// highlight this is a list cursor the user moves with ↑↓ — Enter commits
     /// whatever is under it. Reset whenever the front prompt changes.
     pub(crate) ask_selection: usize,
@@ -595,7 +595,7 @@ pub struct App {
     /// call's stream index → `(function name, args chars so far)`. Root only.
     ///
     /// A turn's tool calls only materialize once the whole stream drains, so
-    /// during a long argument dump (a `spawn_agent` task brief can run past
+    /// during a long argument dump (a `SpawnAgent` task brief can run past
     /// 3K chars) this map is the only liveness signal — see
     /// `RuntimeEvent::ActionDraft` and `draft_status_text`. Cleared when the
     /// calls materialize (root `ActionStarted`) or the turn settles.

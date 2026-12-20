@@ -111,12 +111,12 @@ fn writes_and_denials_stay_visible() {
 /// fails_when: the switches conflate.
 #[test]
 fn call_and_result_switches_are_independent() {
-    let mut app = app_hide_calls(&["spawn_agent"]);
+    let mut app = app_hide_calls(&["SpawnAgent"]);
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "spawn_agent",
+        "SpawnAgent",
         r#"{"task_name":"dev-a","task":"brief"}"#,
     )));
-    app.handle_event(TuiEvent::Runtime(tool_finished("spawn_agent", false)));
+    app.handle_event(TuiEvent::Runtime(tool_finished("SpawnAgent", false)));
     assert!(app.transcript.output[0].process, "the call row hides");
     assert!(
         !app.transcript.output[1].process,

@@ -184,14 +184,14 @@ fn consecutive_thought_segments_coalesce_into_one_fold() {
         // Both switches hide: the call AND its result are invisible between
         // the two thoughts — the reader sees one chain (2026-11-28: the
         // continuity test follows the visible display).
-        hide_calls: &["list_files"],
-        hide_results: &["list_files"],
+        hide_calls: &["ListFiles"],
+        hide_results: &["ListFiles"],
     });
     // Segment 1 flushes at the status-bar-tier call — which leaves NO row.
     // That is the invisible boundary the display model itself creates.
     app.handle_event(TuiEvent::Runtime(thought("first half of the reasoning")));
-    app.handle_event(TuiEvent::Runtime(tool_started("list_files")));
-    app.handle_event(TuiEvent::Runtime(tool_finished("list_files", false)));
+    app.handle_event(TuiEvent::Runtime(tool_started("ListFiles")));
+    app.handle_event(TuiEvent::Runtime(tool_finished("ListFiles", false)));
     app.handle_event(TuiEvent::Runtime(thought("second half of the reasoning")));
     app.handle_event(TuiEvent::Runtime(run_finished(None)));
     let thought_rows: Vec<_> = app

@@ -206,7 +206,7 @@ fn the_child_view_holds_the_box_too() {
         "root/searcher".to_string(),
         vec![
             fold_row("[root/searcher] scanning the tree\nsecond detail only in the box"),
-            hidden_row("* list_files  src/"),
+            hidden_row("* ListFiles  src/"),
         ],
     );
     app.task_panel.focus = FocusTarget::TaskList("root/searcher".to_string());
