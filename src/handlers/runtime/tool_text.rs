@@ -4,7 +4,6 @@
 use phi_tui::diff::{diff_to_hunks, diff_to_hunks_indexed};
 use phi_tui::lines::{DiffHunk, LineDetail, LineKind, MetaHead, OutputLine, ToolState};
 use phi_tui::wrap::one_line;
-use unicode_width::UnicodeWidthStr;
 
 use crate::theme::ShellToken;
 
@@ -184,7 +183,7 @@ pub(super) fn tool_invocation_text(
         Ok(v) => v,
         Err(_) => return format!("{prefix}{tool_name}"),
     };
-    let gutter = 2 + prefix.width() + tool_name.width() + 2;
+    let gutter = 2 + phi_tui::width::str_width(prefix) + phi_tui::width::str_width(tool_name) + 2;
     let budget = max_cols.saturating_sub(gutter).max(8);
     let label = args_label(tool_name, &args, budget, workspace_root);
     if label.is_empty() {

@@ -40,11 +40,10 @@ pub(super) async fn pump(
     #[cfg(unix)] last_term_guard: &mut Instant,
     last_tips_check: &mut Instant,
     last_size: &mut (u16, u16),
-    // Screen-integrity probe: the product's opt-in flag + its once-a-second
-    // cursor-drift check (see `screen_probe` and the block near the heal
-    // section below).
-    screen_probe: bool,
-    last_screen_check: &mut Instant,
+    // Screen-integrity probe: arming flag, 1 Hz cadence, input-settle gate,
+    // and the recent-park history that tells a stale DSR answer from a real
+    // drift (see `screen_probe`).
+    probe: &mut crate::screen_probe::ScreenProbeState,
     agent_dead_announced: &mut bool,
     saw_scroll: &mut bool,
     user_msg_count: &mut usize,
@@ -494,6 +493,11 @@ pub(super) async fn pump(
         outcome,
     )
     .await?;
+    // Input landed? Push the screen-probe's settle window out — a DSR
+    // round-trip must not race the IME (see `ScreenProbeState::settled`).
+    if crossterm_count > 0 {
+        probe.note_input();
+    }
     // If no events arrived, sleep briefly to avoid busy-spinning.
     let slept = !*dirty;
     if slept {
@@ -547,16 +551,22 @@ pub(super) async fn pump(
     // the app. Findings go to the session log — we do NOT auto-repaint (the
     // 2026-12-10 no-blind-remediation ruling); Ctrl+L stays the only repair.
     //
-    // Idle-gated and key-gated: a DSR round-trip while keys are streaming
-    // would race the input drain, and only a settled screen is worth checking.
-    if screen_probe
-        && !*dirty
-        && crossterm_count == 0
-        && last_screen_check.elapsed() >= Duration::from_secs(1)
+    // Idle-gated, key-gated, and SETTLE-gated: a DSR round-trip races the
+    // IME's marked-text drawing mid-composition (a composition emits no key
+    // events, so "no events this batch" is not settle), and the answer is
+    // compared against the recent-park history so a timed-out reply that
+    // lands late reads as Stale, never as drift (2026-12-20's eight false
+    // WARNs were exactly that).
+    if probe.due(*dirty, crossterm_count as usize)
         && let Some(expected) = app.last_caret
     {
-        *last_screen_check = Instant::now();
-        let result = crate::screen_probe::check_cursor(expected);
+        probe.take_due();
+        probe.note_park(expected);
+        let result = crate::screen_probe::classify_with_history(
+            expected,
+            crate::screen_probe::query_position(),
+            &probe.recent(),
+        );
         if result.is_band_shift() {
             tracing::warn!("{}", crate::screen_probe::format_result(result));
         } else {
@@ -597,9 +607,21 @@ pub(super) async fn pump(
             // The panic hook must see this panic as contained: the loop
             // survives, so it may not restore the terminal mid-session.
             let _contained = crate::contained_panic::ContainedGuard::enter();
-            // `.map(|_| ())` so the frame's borrow of `terminal` does
-            // not escape the closure.
-            terminal.draw(|f| render::draw(f, app)).map(|_| ())
+            // Audit inside the scope so the frame's borrow of `terminal`
+            // does not escape the closure: the watcher reads what was just
+            // painted and names any glyph whose drawn width would wrap the
+            // run (the composer-band-shift family).
+            let result = terminal.draw(|f| render::draw(f, app));
+            match result {
+                Ok(completed) => {
+                    render::audit_buffer(completed.buffer, completed.area);
+                    if let Some(c) = app.last_caret {
+                        probe.note_park(c);
+                    }
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            }
         }));
         match drawn {
             Ok(result) => {

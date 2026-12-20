@@ -26,7 +26,9 @@
 //! never leaks into the key queue — crossterm filters `CursorPosition` replies
 //! out of the key stream by design.
 
+use std::collections::VecDeque;
 use std::io;
+use std::time::{Duration, Instant};
 
 use ratatui::layout::Position;
 
@@ -43,6 +45,12 @@ pub enum CursorIntegrity {
     /// The terminal did not answer the position query (older/limited terminal,
     /// or output interleaved); inconclusive, not a fault.
     NoAnswer,
+    /// The answer matches a *recent* park, not the current one — crossterm's
+    /// `position()` returns the first buffered `CursorPosition`, so a reply
+    /// that lost a timeout race arrives one or two probes late
+    /// (2026-12-20 14:10, `20261214_b98d5b97`: `actual` lagged `expected` by
+    /// exactly two samples across a Chinese-IME typing burst). Not evidence.
+    StaleAnswer { reported: Position },
 }
 
 impl CursorIntegrity {
@@ -70,14 +78,117 @@ pub fn classify(expected: Position, reported: io::Result<Position>) -> CursorInt
     }
 }
 
-/// Ask the terminal where the cursor is and compare with the app's belief.
+/// Classify with the last few parks at hand: an answer that replays one of
+/// them is a stale reply (see [`CursorIntegrity::StaleAnswer`]), never a
+/// drift. This is the difference between "the grid moved" and "the DSR
+/// round-trip lost the race with the IME" — the 2026-12-20 false-positive
+/// burst was eight consecutive WARNs of exactly this shape.
+pub fn classify_with_history(
+    expected: Position,
+    reported: io::Result<Position>,
+    recent_parks: &[Position],
+) -> CursorIntegrity {
+    match reported {
+        Ok(actual) => {
+            if actual == expected {
+                CursorIntegrity::InSync
+            } else if recent_parks.contains(&actual) {
+                CursorIntegrity::StaleAnswer { reported: actual }
+            } else {
+                CursorIntegrity::Drifted { expected, actual }
+            }
+        }
+        Err(_) => CursorIntegrity::NoAnswer,
+    }
+}
+
+/// Probe loop state: the arming flag, the 1 Hz cadence, the input-settle
+/// gate, and the recent-park history that tells a stale answer from a drift.
+pub struct ScreenProbeState {
+    pub enabled: bool,
+    last_check: Instant,
+    /// Last time the app saw user input (keys/paste/mouse). The probe only
+    /// interrogates a settled screen: a DSR round-trip races the IME's
+    /// marked-text drawing while a composition is open, and a composition
+    /// produces **no** key events — so "no events this batch" is not settle.
+    last_input: Option<Instant>,
+    recent: VecDeque<Position>,
+}
+
+impl ScreenProbeState {
+    /// `settle` is how long input must have stopped before the first query.
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            last_check: Instant::now(),
+            // None = never typed: treat the session start as settled so a
+            // long-idle window is still watched.
+            last_input: None,
+            recent: VecDeque::new(),
+        }
+    }
+
+    /// The screen just saw user input — push the settle window out.
+    pub fn note_input(&mut self) {
+        self.last_input = Some(Instant::now());
+    }
+
+    /// Record where the app parked the cursor this frame.
+    pub fn note_park(&mut self, pos: Position) {
+        if self.recent.back() != Some(&pos) {
+            self.recent.push_back(pos);
+        }
+        while self.recent.len() > 8 {
+            self.recent.pop_front();
+        }
+    }
+
+    /// Is the screen settled enough to interrogate? A DSR round-trip races
+    /// the IME's marked-text drawing while a composition is open — and a
+    /// composition produces **no** key events, so "no events this batch" is
+    /// not settle; input must have been quiet for [`Self::SETTLE`].
+    pub fn settled(&self, frame_dirty: bool, events_this_batch: usize) -> bool {
+        !frame_dirty
+            && events_this_batch == 0
+            && self.last_input.is_none_or(|t| t.elapsed() >= Self::SETTLE)
+    }
+
+    /// May we interrogate the terminal right now? Settled, armed, and at
+    /// most once a second.
+    pub fn due(&self, frame_dirty: bool, events_this_batch: usize) -> bool {
+        self.enabled
+            && self.settled(frame_dirty, events_this_batch)
+            && self.last_check.elapsed() >= Duration::from_secs(1)
+    }
+
+    /// How long input must stop before a query is safe.
+    pub const SETTLE: Duration = Duration::from_secs(3);
+
+    pub fn take_due(&mut self) -> bool {
+        let due = self.last_check.elapsed() >= Duration::from_secs(1);
+        if due {
+            self.last_check = Instant::now();
+        }
+        due
+    }
+
+    pub fn recent(&self) -> Vec<Position> {
+        self.recent.iter().copied().collect()
+    }
+}
+
+/// Ask the terminal where the cursor is (the raw `CSI 6n` round-trip).
 ///
 /// Blocks for at most crossterm's internal DSR timeout (2 s) on a terminal
 /// that never answers; callers gate it to at most 1 Hz so a dead query cannot
 /// stall the loop.
+pub fn query_position() -> io::Result<Position> {
+    crossterm::cursor::position().map(|(x, y)| Position { x, y })
+}
+
+/// Ask the terminal where the cursor is and compare with one expected park.
 pub fn check_cursor(expected: Position) -> CursorIntegrity {
-    let reported = crossterm::cursor::position().map(|(x, y)| Position { x, y });
-    classify(expected, reported)
+    classify(expected, query_position())
 }
 
 /// Format a result for the session log: one greppable line.
@@ -89,6 +200,10 @@ pub fn format_result(result: CursorIntegrity) -> String {
             expected.x, expected.y, actual.x, actual.y
         ),
         CursorIntegrity::NoAnswer => "screen-probe: cursor query unanswered".to_string(),
+        CursorIntegrity::StaleAnswer { reported } => format!(
+            "screen-probe: stale DSR answer replayed ({},{}) — timed-out reply, not drift",
+            reported.x, reported.y
+        ),
     }
 }
 
@@ -144,5 +259,44 @@ mod tests {
         });
         assert!(line.contains("DRIFT"));
         assert!(line.contains("(2,54)") && line.contains("(2,55)"));
+    }
+
+    #[test]
+    fn an_answer_that_replays_a_recent_park_is_stale_not_drift() {
+        // The 2026-12-20 false-positive burst: expected moved with the
+        // caret (6 → 16 → 2 …) while actual replayed the park from two
+        // probes earlier.
+        let recent = [pos(2, 55), pos(6, 55), pos(16, 55)];
+        let r = classify_with_history(pos(20, 55), Ok(pos(6, 55)), &recent);
+        assert_eq!(
+            r,
+            CursorIntegrity::StaleAnswer {
+                reported: pos(6, 55)
+            }
+        );
+        assert!(!r.is_band_shift());
+    }
+
+    #[test]
+    fn an_answer_that_matches_no_park_is_a_drift() {
+        let recent = [pos(2, 55), pos(6, 55)];
+        let r = classify_with_history(pos(6, 55), Ok(pos(6, 54)), &recent);
+        assert!(r.is_band_shift(), "{r:?}");
+    }
+
+    #[test]
+    fn the_settle_gate_waits_out_an_ime_burst() {
+        let mut s = ScreenProbeState::new(true);
+        s.note_park(pos(2, 55));
+        // No input yet — a settled idle window is watchable.
+        assert!(s.settled(false, 0));
+        // Input just landed (a key, or a commit out of a composition).
+        s.note_input();
+        assert!(
+            !s.settled(false, 0),
+            "must not interrogate right after input"
+        );
+        assert!(!s.settled(true, 0), "must not interrogate a dirty frame");
+        assert!(!s.settled(false, 3), "must not interrogate mid-batch");
     }
 }

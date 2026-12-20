@@ -27,7 +27,7 @@ pub(super) fn render_live_face(f: &mut Frame, app: &mut App, area: Rect) {
     // name 12–16 + flex activity; the files column is stripped.
     let name_wanted = views
         .iter()
-        .map(|v| UnicodeWidthStr::width(v.name.as_str()))
+        .map(|v| phi_tui::width::str_width(v.name.as_str()))
         .max()
         .unwrap_or(0);
     let gap = task_layout::column_gap(inner_w, name_wanted);
@@ -228,7 +228,7 @@ pub(super) fn render_frame_face(f: &mut Frame, app: &mut App, area: Rect) {
     let inner_w = inner.width as usize;
     let name_wanted = views
         .iter()
-        .map(|v| UnicodeWidthStr::width(v.name.as_str()))
+        .map(|v| phi_tui::width::str_width(v.name.as_str()))
         .max()
         .unwrap_or(0);
     let gap = task_layout::column_gap(inner_w, name_wanted);
@@ -302,7 +302,7 @@ pub(super) fn wrapped_rows(s: &str, inner_w: u16) -> u16 {
     if s.is_empty() {
         return 1;
     }
-    UnicodeWidthStr::width(s)
+    phi_tui::width::str_width(s)
         .max(1)
         .div_ceil(inner_w.max(1) as usize) as u16
 }

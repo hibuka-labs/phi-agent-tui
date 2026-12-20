@@ -198,7 +198,7 @@ pub(super) fn render_composer(
             let mut byte_offset = 0usize;
             let mut found = None;
             for ch in full.chars() {
-                let cw = UnicodeWidthChar::width(ch).unwrap_or(0);
+                let cw = phi_tui::width::char_width(ch);
                 if col > 0 && col + cw > inner_width {
                     // Wrap: new row starts with this char.
                     col = 0;
@@ -320,7 +320,7 @@ pub(super) fn render_process_line(f: &mut Frame, app: &App, area: Rect) {
         // tip's budget counts all of them — not just the first.
         let status_w: usize = spans
             .iter()
-            .map(|s| UnicodeWidthStr::width(s.content.as_ref()))
+            .map(|s| phi_tui::width::str_width(s.content.as_ref()))
             .sum();
         let budget = width.saturating_sub(status_w + task_layout::TIP_GAP);
         let tip = elide(&tip, budget, Elide::Head);
@@ -380,13 +380,13 @@ pub(super) fn render_status(f: &mut Frame, app: &App, area: Rect) {
         let width = area.width as usize;
         let left_w: usize = spans
             .iter()
-            .map(|s| UnicodeWidthStr::width(s.content.as_ref()))
+            .map(|s| phi_tui::width::str_width(s.content.as_ref()))
             .sum();
         // The mode block is short and structural — it keeps its columns and
         // the right notice elides to what remains (head kept, like tips).
         if width > left_w + 2 {
             let text = elide(&text, width - left_w - 2, Elide::Head);
-            let text_w = UnicodeWidthStr::width(text.as_str());
+            let text_w = phi_tui::width::str_width(text.as_str());
             spans.push(Span::raw(" ".repeat(width - left_w - text_w)));
             spans.push(Span::styled(text, style));
         }

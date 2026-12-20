@@ -29,7 +29,6 @@ use ratatui::{
 use crate::interaction::{AskOption, PickRow};
 use crate::shell::{SessionIo, SessionRow};
 use crate::theme::Theme;
-use unicode_width::UnicodeWidthStr;
 
 /// The picker's two views. The rows carry the product's scope verdict
 /// ([`SessionRow::in_workspace`]); this enum only chooses which subset to
@@ -412,7 +411,7 @@ pub fn choice_footer(width: u16) -> &'static str {
     ];
     LEGENDS
         .iter()
-        .find(|legend| legend.width() <= width as usize)
+        .find(|legend| phi_tui::width::str_width(legend) <= width as usize)
         .copied()
         .unwrap_or(" Enter/Esc ")
 }
@@ -618,7 +617,7 @@ mod tests {
                 "width {width} lost the way out: {footer}"
             );
             assert!(
-                footer.width() <= width as usize,
+                phi_tui::width::str_width(footer) <= width as usize,
                 "width {width} overflows its legend: {footer}"
             );
         }

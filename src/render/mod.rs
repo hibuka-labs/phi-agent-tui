@@ -5,6 +5,7 @@ mod frame;
 mod lines;
 mod output;
 mod popups;
+mod screen_watch;
 mod snapshot;
 
 mod committed_cache;
@@ -17,6 +18,7 @@ pub(super) use layout::*;
 pub(super) use output_line_rows::*;
 
 pub use frame::draw;
+pub use screen_watch::{audit_buffer, check_row};
 pub use snapshot::{
     buffer_to_text, snapshot_process_line_colors, snapshot_row_colors, snapshot_text,
 };
@@ -38,14 +40,18 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Wrap},
 };
 
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
-
 use crate::app::{
     AgentStatus, App, CONTEXT_MENU_H, CONTEXT_MENU_W, FocusTarget, Phase, ResultTier,
     context_menu_pos, fmt_k,
 };
 
 use crate::task_layout::{self, RowTint, format_time};
+
+// The render tests measure rows in *ratatui's* cell metric (strict
+// unicode-width) — the thing the buffer grid actually does — while layout
+// budgets use `phi_tui::width` (conservative). Both intentionally live here.
+#[cfg(test)]
+use unicode_width::UnicodeWidthStr;
 
 use crate::task_panel::{TaskRow, ThinkingPanelState};
 

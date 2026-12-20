@@ -1,0 +1,194 @@
+//! Runtime screen-integrity watcher: name the glyph that would displace the
+//! grid **on the frame it happens**, not on the next incident.
+//!
+//! The diff renderer assumes every glyph fits the width budget it was laid
+//! out with. When a glyph draws wider than budgeted (the East Asian
+//! *Ambiguous* class — see [`phi_tui::width`] — or a font surprise), the run
+//! overflows the last column, the terminal wraps/scrolls, and every later
+//! diff write lands one row/column off. The static composer band is never
+//! repainted, so the user sees a garbled input box until `Ctrl+L`
+//! (20261210_52e9fd86's 411-column row; 20261214_e0b4ca18).
+//!
+//! This watcher scans the buffer the app just painted, under the **current**
+//! width policy, and logs a WARN that points at the offending glyph, its
+//! cell, and its row. It never repaints (the 2026-12-10 no-blind-remediation
+//! ruling); the log is the witness.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use phi_tui::width::str_width;
+
+/// Where a row's budget is blown or a wrap-risk glyph sits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchHit {
+    pub row: u16,
+    pub col: u16,
+    /// The glyph whose drawn width crosses the terminal edge.
+    pub glyph: String,
+    pub reason: HitKind,
+    /// The whole painted row (head-capped) — the "content either side" of the
+    /// verdict.
+    pub row_text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HitKind {
+    /// Cumulative drawn width passes `cols` — the row *will* wrap a tail onto
+    /// the next physical row.
+    OversizeRow,
+    /// A 2-budget glyph sitting on the last cell — one extra column of font
+    /// disagreement wraps it.
+    EdgeGlyph,
+}
+
+impl std::fmt::Display for HitKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HitKind::OversizeRow => write!(f, "oversize-row"),
+            HitKind::EdgeGlyph => write!(f, "edge-glyph"),
+        }
+    }
+}
+
+/// Pure core: audit one painted row. `cells` is `(x, symbol)` in left-to-right
+/// order, continuation cells (empty symbol) already skipped.
+pub fn check_row(y: u16, cols: u16, cells: &[(u16, &str)]) -> Vec<WatchHit> {
+    let mut hits = Vec::new();
+    if cols == 0 {
+        return hits;
+    }
+    let row_text: String = {
+        let mut s: String = cells.iter().map(|(_, sym)| *sym).collect();
+        if s.chars().count() > 120 {
+            s = s.chars().take(120).collect::<String>() + "…";
+        }
+        s
+    };
+    let mut drawn = 0usize;
+    for &(x, sym) in cells {
+        let w = str_width(sym);
+        if drawn + w > cols as usize {
+            hits.push(WatchHit {
+                row: y,
+                col: x,
+                glyph: sym.chars().take(8).collect(),
+                reason: HitKind::OversizeRow,
+                row_text: row_text.clone(),
+            });
+            break;
+        }
+        if w >= 2 && x + 1 >= cols {
+            hits.push(WatchHit {
+                row: y,
+                col: x,
+                glyph: sym.chars().take(8).collect(),
+                reason: HitKind::EdgeGlyph,
+                row_text: row_text.clone(),
+            });
+        }
+        drawn += w;
+    }
+    hits
+}
+
+/// Audit every painted row of one frame and log what it finds.
+///
+/// Rate-limited: the first few hits land in full, the rest every 200th — a
+/// repeating offender is one verdict, not a log flood.
+pub fn audit(rows: &[(u16, Vec<(u16, String)>)], cols: u16) -> usize {
+    static SEEN: AtomicU64 = AtomicU64::new(0);
+    let mut found = 0usize;
+    for (y, cells) in rows {
+        let borrowed: Vec<(u16, &str)> = cells.iter().map(|(x, s)| (*x, s.as_str())).collect();
+        for hit in check_row(*y, cols, &borrowed) {
+            found += 1;
+            let n = SEEN.fetch_add(1, Ordering::Relaxed);
+            if n < 8 || n.is_multiple_of(200) {
+                tracing::warn!(
+                    target: "phi_agent_tui::render::screen_watch",
+                    row = hit.row,
+                    col = hit.col,
+                    reason = %hit.reason,
+                    glyph = %hit.glyph.escape_debug(),
+                    row_text = %hit.row_text.escape_debug(),
+                    "screen-watch: a glyph's drawn width crosses the terminal edge — \
+                     this run wraps and shifts the grid under the diff renderer"
+                );
+            }
+        }
+    }
+    found
+}
+
+/// Extract the painted grid as `(row, [(x, symbol)])`, skipping continuation
+/// cells. `symbols` yields `(x, y, symbol)` in buffer order.
+pub fn collect_rows(
+    cols: u16,
+    rows: u16,
+    mut symbol_at: impl FnMut(u16, u16) -> String,
+) -> Vec<(u16, Vec<(u16, String)>)> {
+    let mut out = Vec::with_capacity(rows as usize);
+    for y in 0..rows {
+        let mut cells = Vec::new();
+        for x in 0..cols {
+            let sym = symbol_at(x, y);
+            if !sym.is_empty() {
+                cells.push((x, sym));
+            }
+        }
+        out.push((y, cells));
+    }
+    out
+}
+
+/// Audit the frame the app just painted. Called once per draw, right after
+/// `render::draw` filled the buffer — the last witness before the bytes leave
+/// for the terminal.
+pub fn audit_buffer(buf: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> usize {
+    let rows = collect_rows(area.width, area.height, |x, y| {
+        buf.cell((x, y))
+            .map(|c| c.symbol().to_string())
+            .unwrap_or_default()
+    });
+    audit(&rows, area.width)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quiet_row_reports_nothing() {
+        let cells = vec![(0, "h"), (1, "i")];
+        assert!(check_row(3, 10, &cells).is_empty());
+    }
+
+    #[test]
+    fn an_em_dash_on_the_last_cell_is_the_incident_shape() {
+        // 2026-12-20: `—` parked at column 210 of a 211-wide window. Under a
+        // CJK font it draws 2 → the run wraps → the composer band moves.
+        let cells = vec![(0, "a"), (10, "—")];
+        let hits = check_row(55, 11, &cells);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].reason, HitKind::EdgeGlyph);
+        assert_eq!(hits[0].col, 10);
+        assert_eq!(hits[0].glyph, "—");
+    }
+
+    #[test]
+    fn a_row_whose_budget_passes_the_edge_is_oversize() {
+        // Six em dashes budget 12 columns in an 11-wide terminal.
+        let cells: Vec<(u16, &str)> = (0..6).map(|i| (i, "—")).collect();
+        let hits = check_row(7, 11, &cells);
+        assert!(
+            hits.iter().any(|h| h.reason == HitKind::OversizeRow),
+            "{hits:?}"
+        );
+    }
+
+    #[test]
+    fn wide_cjk_inside_the_budget_is_quiet() {
+        let cells = vec![(0, "中"), (2, "文"), (4, "!")];
+        assert!(check_row(0, 11, &cells).is_empty());
+    }
+}

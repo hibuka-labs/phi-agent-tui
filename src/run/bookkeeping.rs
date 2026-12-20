@@ -5,9 +5,7 @@
 //! ([`super::headless`]) share these two writes — a single source keeps the
 //! on-disk shape the same whichever way the session was driven.
 
-use phi_agent::{
-    PhiAgent, RuntimeEvent, SessionContext, SessionId, save_turn_log,
-};
+use phi_agent::{PhiAgent, RuntimeEvent, SessionContext, SessionId, save_turn_log};
 
 /// Write the turn's event log and the current window snapshot.
 ///

@@ -4,13 +4,15 @@
 
 use std::time::Duration;
 
+use phi_tui::width::str_width;
 use phi_tui::wrap::{Elide, elide};
-use unicode_width::UnicodeWidthStr;
 
 use super::*;
 
+/// The budget ladder's own measure — same policy as `fits` (ambiguous glyphs
+/// cost 2, see `phi_tui::width`).
 fn w(s: &str) -> usize {
-    UnicodeWidthStr::width(s)
+    str_width(s)
 }
 
 // ── glyph table ──────────────────────────────────────────────────────────

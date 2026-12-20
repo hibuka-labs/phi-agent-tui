@@ -20,8 +20,15 @@ pub fn buffer_to_text(buf: &Buffer) -> String {
             line.push_str(sym);
             // A wide glyph (CJK, etc.) is stored in one cell with the following
             // cell as a reset continuation; step over it so we don't emit a
-            // stray space between wide chars.
-            x += sym.width().max(1);
+            // stray space between wide chars. The step is *ratatui's* place
+            // width (strict `unicode-width`) — what the buffer grid actually
+            // does — not the layout budget (`phi_tui::width` budgets the
+            // disagreeing class 2, which would skip a real cell here).
+            x += {
+                use unicode_width::UnicodeWidthStr;
+                sym.width()
+            }
+            .max(1);
         }
         out.push_str(line.trim_end());
         out.push('\n');

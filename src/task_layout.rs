@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use phi_kernel_tools::background_shell::BackgroundTaskStatus;
 use phi_tui::wrap::{Elide, elide, pad_cols};
-use unicode_width::UnicodeWidthStr;
 
 /// A row's lifecycle state — the display vocabulary shared by the glyph
 /// table and the ledger markers. `Failed` carries the error summary verbatim
@@ -261,11 +260,11 @@ pub struct StatusFit {
 }
 
 fn tip_room(text: &str, width: usize) -> bool {
-    UnicodeWidthStr::width(text) + TIP_GAP + TIP_MIN_COLS <= width
+    phi_tui::width::str_width(text) + TIP_GAP + TIP_MIN_COLS <= width
 }
 
 fn fits(text: &str, width: usize) -> bool {
-    UnicodeWidthStr::width(text) <= width
+    phi_tui::width::str_width(text) <= width
 }
 
 /// Compose + squeeze the process row for `width` columns. The lead alone

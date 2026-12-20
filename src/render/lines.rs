@@ -434,7 +434,7 @@ pub(super) fn paint_bg(line: &mut Line<'_>, bg: Color, lo: usize, hi: usize) {
     let mut out: Vec<Span<'static>> = Vec::with_capacity(line.spans.len() + 2);
     let mut cell = 0usize;
     for span in &line.spans {
-        let w = span.content.as_ref().width();
+        let w = phi_tui::width::str_width(span.content.as_ref());
         let (s, e) = (cell, cell + w);
         cell = e;
         if e <= lo || s >= hi {

@@ -12,8 +12,6 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use unicode_width::UnicodeWidthStr;
-
 use crate::app::App;
 use crate::render;
 
@@ -197,7 +195,7 @@ impl ComposerLog {
         let vis_rows: usize = lines
             .iter()
             .map(|line| {
-                let full_w = 2 + UnicodeWidthStr::width(line.as_str());
+                let full_w = 2 + phi_tui::width::str_width(line.as_str());
                 full_w.div_ceil(inner_w.max(1)).max(1)
             })
             .sum();

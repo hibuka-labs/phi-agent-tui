@@ -5,7 +5,6 @@
 //! 1000-line rule: what the row spends its columns on is one responsibility.
 
 use phi_tui::wrap::{Elide, elide, elide_head_tail};
-use unicode_width::UnicodeWidthStr;
 
 /// Basename of a filesystem path for an invocation line.
 ///
@@ -211,7 +210,7 @@ pub(super) fn args_label(
             // Middle cut: a command's tail (`| tail -15`, `2>&1`) carries
             // meaning that a head-only cut drops.
             let shown = elide_middle(&flat, remaining);
-            remaining = remaining.saturating_sub(shown.width() + 2);
+            remaining = remaining.saturating_sub(phi_tui::width::str_width(&shown) + 2);
             parts.push(shown);
         }
     }
@@ -229,7 +228,7 @@ pub(super) fn args_label(
             if let Some(p) = v.as_str() {
                 let label = path_label(p);
                 if !label.is_empty() {
-                    remaining = remaining.saturating_sub(label.width() + 2);
+                    remaining = remaining.saturating_sub(phi_tui::width::str_width(&label) + 2);
                     parts.push(label);
                 }
             }
@@ -243,10 +242,12 @@ pub(super) fn args_label(
                 // (`bg_…`), self-identifying by shape like a basename.
                 let bare = k == "name" || k == "pattern" || k == "task_id";
                 let kv = if bare { String::new() } else { format!("{k}=") };
-                let avail = remaining.saturating_sub(kv.width());
+                let avail = remaining.saturating_sub(phi_tui::width::str_width(&kv));
                 let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
                 let shown = elide(&flat, avail, Elide::Head);
-                remaining = remaining.saturating_sub(kv.width() + shown.width() + 2);
+                remaining = remaining.saturating_sub(
+                    phi_tui::width::str_width(&kv) + phi_tui::width::str_width(&shown) + 2,
+                );
                 if bare {
                     parts.push(shown);
                 } else {
@@ -298,7 +299,7 @@ pub(super) fn args_label(
 /// `2>&1`) says what the command really did, while the head only says which
 /// program ran.
 fn elide_middle(s: &str, max_cols: usize) -> String {
-    if s.width() <= max_cols {
+    if phi_tui::width::str_width(s) <= max_cols {
         return s.to_string();
     }
     if max_cols <= 3 {

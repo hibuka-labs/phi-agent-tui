@@ -148,16 +148,16 @@ pub(super) fn render_approval_popup(f: &mut Frame, app: &App) {
     // on a single row on any reasonable terminal (it wraps only where the
     // terminal is narrower than the legend itself).
     let content_w = [
-        UnicodeWidthStr::width(copy.title.as_str()),
+        phi_tui::width::str_width(copy.title.as_str()),
         request.source.as_deref().map_or(0, |s| {
-            UnicodeWidthStr::width((copy.requested_by)(s).as_str())
+            phi_tui::width::str_width((copy.requested_by)(s).as_str())
         }),
-        UnicodeWidthStr::width(request.title.as_str()),
-        UnicodeWidthStr::width(risk_line.as_str()),
-        UnicodeWidthStr::width(legend.as_str()),
+        phi_tui::width::str_width(request.title.as_str()),
+        phi_tui::width::str_width(risk_line.as_str()),
+        phi_tui::width::str_width(legend.as_str()),
     ]
     .into_iter()
-    .chain(message_lines.iter().map(|s| UnicodeWidthStr::width(*s)))
+    .chain(message_lines.iter().map(|s| phi_tui::width::str_width(s)))
     .max()
     .unwrap_or(0);
 
@@ -286,17 +286,17 @@ pub(super) fn draw_choice_popup(
     // without them the trailing character clips whenever the question is the
     // widest content in the box.
     let content_w = [
-        UnicodeWidthStr::width(" Choose "),
-        UnicodeWidthStr::width(question) + 2,
-        UnicodeWidthStr::width(choice_footer(u16::MAX)),
+        phi_tui::width::str_width(" Choose "),
+        phi_tui::width::str_width(question) + 2,
+        phi_tui::width::str_width(choice_footer(u16::MAX)),
     ]
     .into_iter()
     .chain(rows.iter().flat_map(|row| {
-        let label = UnicodeWidthStr::width(row.label.as_str()) + 2; // cursor column
+        let label = phi_tui::width::str_width(row.label.as_str()) + 2; // cursor column
         let note = row
             .note
             .as_deref()
-            .map_or(0, |note| UnicodeWidthStr::width(note) + 4); // indent
+            .map_or(0, |note| phi_tui::width::str_width(note) + 4); // indent
         [label, note]
     }))
     .max()
@@ -418,10 +418,10 @@ pub(super) fn draw_clarify_popup(
     // Width from content, same budget as the choice popup: the question pads
     // 1 column each side; the input row is "> " + text + cursor, padded too.
     let content_w = [
-        UnicodeWidthStr::width(" Choose "),
-        UnicodeWidthStr::width(question) + 2,
-        UnicodeWidthStr::width(footer),
-        UnicodeWidthStr::width("> ") + UnicodeWidthStr::width(buffer) + 3,
+        phi_tui::width::str_width(" Choose "),
+        phi_tui::width::str_width(question) + 2,
+        phi_tui::width::str_width(footer),
+        phi_tui::width::str_width("> ") + phi_tui::width::str_width(buffer) + 3,
     ]
     .into_iter()
     .max()
@@ -592,10 +592,10 @@ pub(super) fn draw_pick_popup(f: &mut Frame, frame: PickFrame<'_>, theme: Theme)
     // Width from content — same budget as the choice popup, plus the filter
     // row ("> " + text + cursor, padded) and the no-match hint.
     let content_w = [
-        UnicodeWidthStr::width(title) + 2,
-        UnicodeWidthStr::width(footer),
-        UnicodeWidthStr::width(no_match) + 2,
-        UnicodeWidthStr::width("> ") + UnicodeWidthStr::width(filter) + 3,
+        phi_tui::width::str_width(title) + 2,
+        phi_tui::width::str_width(footer),
+        phi_tui::width::str_width(no_match) + 2,
+        phi_tui::width::str_width("> ") + phi_tui::width::str_width(filter) + 3,
     ]
     .into_iter()
     .chain(
@@ -603,11 +603,11 @@ pub(super) fn draw_pick_popup(f: &mut Frame, frame: PickFrame<'_>, theme: Theme)
             .iter()
             .filter_map(|index| rows.get(*index))
             .flat_map(|row| {
-                let label = UnicodeWidthStr::width(row.label.as_str()) + 2; // cursor column
+                let label = phi_tui::width::str_width(row.label.as_str()) + 2; // cursor column
                 let note = row
                     .note
                     .as_deref()
-                    .map_or(0, |note| UnicodeWidthStr::width(note) + 4); // indent
+                    .map_or(0, |note| phi_tui::width::str_width(note) + 4); // indent
                 [label, note]
             }),
     )
@@ -789,7 +789,7 @@ pub(super) fn mention_lines(m: &MentionCompleter, width: usize) -> Vec<Line<'sta
             } else {
                 "📄 "
             };
-            let budget = width.saturating_sub(GUTTER_W + UnicodeWidthStr::width(marker));
+            let budget = width.saturating_sub(GUTTER_W + phi_tui::width::str_width(marker));
             let text = elide(&e.name, budget, Elide::Tail { sep: Some('/') });
             Line::from(Span::raw(format!("{marker}{text}")))
         })
