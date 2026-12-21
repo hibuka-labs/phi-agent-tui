@@ -96,6 +96,7 @@ pub(crate) fn track_bg(app: &mut App, entry: &super::app::BackgroundTaskEntry) {
         waiting_input: None,
         stopped_by_agent: false,
         stopped_by: None,
+        output_spill: None,
     };
     app.bg_wake.observe(std::slice::from_ref(&snap));
 }
@@ -120,6 +121,7 @@ pub(crate) fn track_bg_stopped(app: &mut App, id: &str, command: &str, kill: &st
         waiting_input: None,
         stopped_by_agent: true,
         stopped_by: Some(kill.to_string()),
+        output_spill: None,
     };
     let _ = &mut snap;
     app.bg_wake.observe(std::slice::from_ref(&snap));

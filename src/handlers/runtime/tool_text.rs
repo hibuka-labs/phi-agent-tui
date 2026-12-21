@@ -63,7 +63,9 @@ pub(super) fn build_tool_detail(
     // `SpawnAgent` → the task brief. An artifact like written content: what
     // matters at a glance is "who, roughly what", so the invocation row keeps
     // the gist and the brief rides the preview ladder, whole.
-    if tool_name == "SpawnAgent" {
+    let is_spawn = tool_name == "SpawnAgent"
+        || (tool_name == "Agent" && args.get("action").and_then(|v| v.as_str()) == Some("spawn"));
+    if is_spawn {
         let task = args.get("task").and_then(|v| v.as_str())?;
         if task.is_empty() {
             return None;
@@ -175,13 +177,21 @@ pub(super) fn tool_invocation_text(
     max_cols: usize,
     workspace_root: &std::path::Path,
 ) -> String {
-    if tool_name == "SpawnAgent" {
-        return spawn_invocation_text(args_json, prefix)
+    let parsed: Option<serde_json::Value> = serde_json::from_str(args_json).ok();
+    let is_spawn = tool_name == "SpawnAgent"
+        || (tool_name == "Agent"
+            && parsed
+                .as_ref()
+                .and_then(|a| a.get("action"))
+                .and_then(|v| v.as_str())
+                == Some("spawn"));
+    if is_spawn {
+        return spawn_invocation_text(tool_name, args_json, prefix)
             .unwrap_or_else(|| format!("{prefix}{tool_name}"));
     }
-    let args: serde_json::Value = match serde_json::from_str(args_json) {
-        Ok(v) => v,
-        Err(_) => return format!("{prefix}{tool_name}"),
+    let args: serde_json::Value = match parsed {
+        Some(v) => v,
+        None => return format!("{prefix}{tool_name}"),
     };
     let gutter = 2 + phi_tui::width::str_width(prefix) + phi_tui::width::str_width(tool_name) + 2;
     let budget = max_cols.saturating_sub(gutter).max(8);
@@ -288,15 +298,15 @@ fn spawn_task_head(task: &str) -> (String, MetaHead) {
 /// air of a 20 s LLM call. Name + one task line is all the transcript needs;
 /// the fold under the line, the task panel and the tool result carry the rest.
 /// `None` → the caller falls back to the generic rendering.
-fn spawn_invocation_text(args_json: &str, prefix: &str) -> Option<String> {
+fn spawn_invocation_text(tool_name: &str, args_json: &str, prefix: &str) -> Option<String> {
     let args: serde_json::Value = serde_json::from_str(args_json).ok()?;
     let name = args.get("task_name").and_then(|v| v.as_str())?;
     let task = args.get("task").and_then(|v| v.as_str()).unwrap_or("");
     let (gist, _) = spawn_task_head(task);
     Some(if gist.is_empty() {
-        format!("{prefix}SpawnAgent {name}")
+        format!("{prefix}{tool_name} {name}")
     } else {
-        format!("{prefix}SpawnAgent {name} - {gist}")
+        format!("{prefix}{tool_name} {name} - {gist}")
     })
 }
 
@@ -724,7 +734,10 @@ mod invocation_intent_tests {
 
 #[cfg(test)]
 mod rtk_note_tests {
-    use super::{rewritten_shell_invocation, strip_rtk_note};
+    use super::{
+        LineDetail, build_tool_detail, rewritten_shell_invocation, strip_rtk_note,
+        tool_invocation_text,
+    };
 
     /// protects: the trailing `[rtk] original -> rewritten` note is split off
     /// the result body. fails_when: the note survives in the body, or the
@@ -806,5 +819,24 @@ mod rtk_note_tests {
             )
             .is_none()
         );
+    }
+
+    /// protects: the merged `Agent` spawn keeps the compact row and the
+    /// folded task brief the old `SpawnAgent` had. fails_when=`Agent` falls
+    /// through to the generic JSON dump (multi-KB brief on the row).
+    #[test]
+    fn agent_spawn_keeps_the_compact_row_and_folded_brief() {
+        let args = r#"{"action":"spawn","purpose":"probe","task_name":"slice_1","task":"Investigate module boundaries\nand report"}"#;
+        let text = tool_invocation_text("Agent", args, "", 80, std::path::Path::new("/tmp"));
+        assert!(
+            text.starts_with("Agent slice_1 - Investigate module boundaries"),
+            "{text}"
+        );
+        let detail = build_tool_detail("Agent", args, &text).expect("folded brief");
+        assert!(matches!(detail, LineDetail::Folded { .. }), "{detail:?}");
+
+        // A non-spawn Agent action keeps the generic rendering (no brief fold).
+        let list = r#"{"action":"list"}"#;
+        assert!(build_tool_detail("Agent", list, "Agent list").is_none());
     }
 }

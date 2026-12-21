@@ -17,6 +17,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use phi_tui::width::str_width;
+use ratatui::buffer::CellWidth;
 
 /// Where a row's budget is blown or a wrap-risk glyph sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,20 +122,40 @@ pub fn audit(rows: &[(u16, Vec<(u16, String)>)], cols: u16) -> usize {
 }
 
 /// Extract the painted grid as `(row, [(x, symbol)])`, skipping continuation
-/// cells. `symbols` yields `(x, y, symbol)` in buffer order.
+/// cells and trailing blank padding. `cell_at` yields
+/// `(x, y) -> (symbol, cell_width)` in buffer order; a wide symbol owns
+/// `cell_width` columns, so the following placeholder cells (ratatui resets
+/// them to `" "`) must not be counted again — otherwise every wide CJK glyph
+/// inflates the row budget by one column and trips a false `oversize-row`
+/// warning.
 pub fn collect_rows(
     cols: u16,
     rows: u16,
-    mut symbol_at: impl FnMut(u16, u16) -> String,
+    mut cell_at: impl FnMut(u16, u16) -> Option<(String, u16)>,
 ) -> Vec<(u16, Vec<(u16, String)>)> {
     let mut out = Vec::with_capacity(rows as usize);
     for y in 0..rows {
         let mut cells = Vec::new();
+        let mut skip = 0u16;
         for x in 0..cols {
-            let sym = symbol_at(x, y);
-            if !sym.is_empty() {
-                cells.push((x, sym));
+            if skip > 0 {
+                skip -= 1;
+                continue;
             }
+            if let Some((sym, width)) = cell_at(x, y) {
+                if !sym.is_empty() {
+                    cells.push((x, sym));
+                }
+                skip = width.saturating_sub(1);
+            }
+        }
+        // Trailing blank cells are ratatui's padding to the pane width, not
+        // drawn glyphs. Counting them inflated every row containing an
+        // East-Asian-Ambiguous glyph by its extra policy column (smoke
+        // 20261221_8b5e1855: ~56k false oversize hits, rows like
+        // `heading — wiring` with blank padding past the text).
+        while cells.last().is_some_and(|(_, sym)| sym == " ") {
+            cells.pop();
         }
         out.push((y, cells));
     }
@@ -147,8 +168,7 @@ pub fn collect_rows(
 pub fn audit_buffer(buf: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> usize {
     let rows = collect_rows(area.width, area.height, |x, y| {
         buf.cell((x, y))
-            .map(|c| c.symbol().to_string())
-            .unwrap_or_default()
+            .map(|c| (c.symbol().to_string(), c.cell_width()))
     });
     audit(&rows, area.width)
 }
@@ -190,5 +210,54 @@ mod tests {
     fn wide_cjk_inside_the_budget_is_quiet() {
         let cells = vec![(0, "中"), (2, "文"), (4, "!")];
         assert!(check_row(0, 11, &cells).is_empty());
+    }
+
+    #[test]
+    fn buffer_ambiguous_glyph_with_trailing_blank_padding_is_quiet() {
+        // Regression (smoke 20261221_8b5e1855): a short prose row with an em
+        // dash was followed by blank padding to the pane edge; summing the
+        // padding as drawn cells pushed the row budget one column over.
+        let area = ratatui::layout::Rect::new(0, 0, 30, 1);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        buf.set_string(
+            0,
+            0,
+            "heading — wiring 中文",
+            ratatui::style::Style::default(),
+        );
+        let rows = collect_rows(area.width, area.height, |x, y| {
+            buf.cell((x, y))
+                .map(|c| (c.symbol().to_string(), c.cell_width()))
+        });
+        assert!(
+            rows[0].1.last().is_some_and(|(_, sym)| sym != " "),
+            "trailing padding must be trimmed: {:?}",
+            rows[0].1
+        );
+        let hits = audit(&rows, area.width);
+        assert_eq!(hits, 0, "content fits the pane; padding is not a glyph");
+    }
+
+    #[test]
+    fn buffer_wide_glyph_continuation_placeholders_are_not_counted() {
+        // Regression (smoke 20261221_7c8a6b2d): ratatui resets the trailing
+        // cell of every wide glyph to " "; counting it as a regular space
+        // made every CJK-heavy row exceed the width budget and log a false
+        // oversize-row warning.
+        let area = ratatui::layout::Rect::new(0, 0, 20, 1);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        buf.set_string(0, 0, "中".repeat(10), ratatui::style::Style::default());
+        let rows = collect_rows(area.width, area.height, |x, y| {
+            buf.cell((x, y))
+                .map(|c| (c.symbol().to_string(), c.cell_width()))
+        });
+        assert_eq!(
+            rows[0].1.len(),
+            10,
+            "continuation placeholders must not become cells: {:?}",
+            rows[0].1
+        );
+        let hits = audit(&rows, area.width);
+        assert_eq!(hits, 0, "wide glyphs inside budget must not log a hit");
     }
 }

@@ -28,6 +28,7 @@ const FALSE_DEFAULT_FLAGS: &[(&str, &str)] = &[
     ("history_list_items", "recent_first"),
     ("history_list_windows", "recent_first"),
     ("ListFiles", "recursive"),
+    ("Task", "wait"),
     ("TaskOutput", "wait"),
     ("write_file", "overwrite"),
 ];
@@ -43,11 +44,13 @@ const DEFAULT_NUMBERS: &[(&str, &str, u64)] = &[
     ("history_search_contents", "limit", 10),
     ("ListFiles", "limit", 500),
     ("notes_list_files", "max_results", 50),
+    ("Notes", "start_line", 1),
     ("NotesRead", "start_line", 1),
     ("notes_search_contents", "max_files", 20),
     ("notes_search_contents", "max_matches", 5),
     ("read_file", "limit", 2_000),
     ("search", "max_results", 20),
+    ("Task", "timeout_ms", 120_000),
     ("TaskOutput", "timeout_ms", 120_000),
 ];
 
