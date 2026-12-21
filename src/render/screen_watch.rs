@@ -157,9 +157,31 @@ pub fn collect_rows(
         while cells.last().is_some_and(|(_, sym)| sym == " ") {
             cells.pop();
         }
+        // A bordered row pads its interior with blank cells up to the closing
+        // vertical border (`│text        │`). Those blanks are layout padding,
+        // not drawn glyphs; counting them pushed a row containing an ambiguous
+        // glyph one column over (smoke 20261221_19136dd3: thinking panel row).
+        // Drop the blank run immediately before the closing border, keeping
+        // the border cell itself.
+        if cells.len() >= 2 && cells.last().is_some_and(|(_, sym)| is_vertical_border(sym)) {
+            let border_at = cells.len() - 1;
+            let mut content_end = border_at;
+            while content_end > 0 && cells[content_end - 1].1 == " " {
+                content_end -= 1;
+            }
+            if content_end < border_at {
+                let border = cells.remove(border_at);
+                cells.truncate(content_end);
+                cells.push(border);
+            }
+        }
         out.push((y, cells));
     }
     out
+}
+
+fn is_vertical_border(sym: &str) -> bool {
+    matches!(sym, "│" | "┃" | "║" | "|" | "┆" | "┊" | "╎")
 }
 
 /// Audit the frame the app just painted. Called once per draw, right after
@@ -236,6 +258,27 @@ mod tests {
         );
         let hits = audit(&rows, area.width);
         assert_eq!(hits, 0, "content fits the pane; padding is not a glyph");
+    }
+
+    #[test]
+    fn bordered_row_padding_before_right_border_is_quiet() {
+        // Regression (smoke 20261221_19136dd3): a bordered thinking-panel row
+        // `│—b        │` padded its interior to the closing border; counting
+        // the padding as drawn cells pushed the budget one column over.
+        let area = ratatui::layout::Rect::new(0, 0, 30, 1);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        buf[(0, 0)].set_symbol("│");
+        buf[(1, 0)].set_symbol("—");
+        buf[(2, 0)].set_symbol("b");
+        buf[(29, 0)].set_symbol("│");
+        let rows = collect_rows(area.width, area.height, |x, y| {
+            buf.cell((x, y))
+                .map(|c| (c.symbol().to_string(), c.cell_width()))
+        });
+        let symbols: Vec<&str> = rows[0].1.iter().map(|(_, s)| s.as_str()).collect();
+        assert_eq!(symbols, ["│", "—", "b", "│"], "padding must be trimmed");
+        let hits = audit(&rows, area.width);
+        assert_eq!(hits, 0, "bordered row fits; padding is not a glyph");
     }
 
     #[test]

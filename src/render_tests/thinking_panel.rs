@@ -30,6 +30,36 @@ fn thinking_panel_renders_title_and_stays_out_of_transcript() {
     assert_eq!(app.transcript.len(), 1);
 }
 
+/// protects: the live thinking panel wraps its tail inside its own border
+/// under the shared width policy — an ambiguous glyph never crosses the
+/// right edge and screen-watch stays quiet. fails_when: a caller-pre-wrapped
+/// line at terminal width renders inside the narrower bordered panel and
+/// trips an oversize-row warning (smoke 20261221_19136dd3).
+#[test]
+fn thinking_panel_with_ambiguous_glyph_fits_inside_border_quietly() {
+    let mut app = App::new();
+    let body = format!("{}—{}", "a".repeat(77), "b".repeat(40));
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ThoughtDelta {
+        session_id: SessionId::new(1),
+        text: body,
+        agent_id: None,
+        trace_id: None,
+    }));
+    let backend = ratatui::backend::TestBackend::new(80, 24);
+    let mut terminal = ratatui::Terminal::new(backend).expect("offscreen terminal");
+    terminal
+        .draw(|f| draw(f, &mut app))
+        .expect("offscreen draw");
+    assert_eq!(
+        audit_buffer(
+            terminal.backend().buffer(),
+            terminal.backend().buffer().area
+        ),
+        0,
+        "thinking panel must not trip screen-watch"
+    );
+}
+
 #[test]
 fn thinking_panel_hidden_on_short_terminal() {
     let mut app = App::new();
