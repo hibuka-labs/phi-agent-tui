@@ -33,6 +33,8 @@ pub enum HeadlessFinish {
     Timeout,
     /// The engine reported a failure (provider error, tool failure, …).
     Error,
+    /// A guard stopped the run gracefully — neither completed nor failed.
+    Stopped,
 }
 
 impl HeadlessFinish {
@@ -43,6 +45,7 @@ impl HeadlessFinish {
             Self::MaxTurns => "max_turns",
             Self::Timeout => "timeout",
             Self::Error => "error",
+            Self::Stopped => "stopped",
         }
     }
 }
@@ -85,6 +88,7 @@ pub fn classify_finish(
         Ok(RunOutcome::Cancelled) if timed_out => HeadlessFinish::Timeout,
         Ok(RunOutcome::Cancelled) => HeadlessFinish::Error,
         Ok(RunOutcome::Failed { .. }) => HeadlessFinish::Error,
+        Ok(RunOutcome::Stopped { .. }) => HeadlessFinish::Stopped,
         Err(e) if timed_out && e.is_cancelled() => HeadlessFinish::Timeout,
         Err(_) => HeadlessFinish::Error,
     }
@@ -100,6 +104,7 @@ fn error_message(
     match result {
         Ok(RunOutcome::Failed { error }) => Some(error.clone()),
         Ok(RunOutcome::Cancelled) => Some("cancelled".to_string()),
+        Ok(RunOutcome::Stopped { reason }) => Some(reason.clone()),
         Err(e) => Some(e.to_string()),
         _ => None,
     }
