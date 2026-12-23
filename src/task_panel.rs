@@ -1001,3 +1001,7 @@ mod task_panel_snapshot_tests;
 #[cfg(test)]
 #[path = "task_panel_tests.rs"]
 mod task_panel_tests;
+
+#[cfg(test)]
+#[path = "task_panel_render_tests.rs"]
+mod task_panel_render_tests;

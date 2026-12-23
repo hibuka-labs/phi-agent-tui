@@ -41,19 +41,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1), // gap: transcript content never crowds the process row
         Constraint::Length(1), // process status line (status + tip, Claude Code style)
     ];
-    // Task face (Rev 2026-11-04): one row region, two modes — the framed
-    // panel when open, else the frameless live face (the count strip and its
-    // standing hint are retired). Both cap at 6 rows and shrink on short
-    // terminals; below one row the region is suppressed — the status line
-    // always survives (矮终端).
+    // Task face (nav-ring design §3): the framed list while a row is focused.
+    // The frameless live face is retired — the standing surface is the status
+    // badge. The frame caps at 6 rows and shrinks on short terminals; below one
+    // row the region is suppressed — the status line always survives (矮终端).
     let task_region_h = {
         let fixed = 1 + 1 + queued_rows.len() as u16 + chip_rows.len() as u16 + composer_height + 1;
         let avail = f.area().height.saturating_sub(fixed + 3); // Min(3) output floor
         if frame_open {
             task_layout::frame_height(app.task_row_count(), avail)
-        } else if app.should_show_task_panel() {
-            let (shown, hidden_more, hidden_done) = live_face_split(&app.task_row_views());
-            task_layout::live_face_height(shown.len(), hidden_more + hidden_done > 0, avail)
         } else {
             0
         }
@@ -363,6 +359,28 @@ pub(super) fn render_status(f: &mut Frame, app: &App, area: Rect) {
             Style::default().fg(theme.hint),
         ),
     ];
+    // Task badge (nav-ring design §3): the count wears the green slot, an
+    // unacked failure adds its red count (ASCII wording — `✗` is CJK-width
+    // unsafe, see render_tests/cjk_width.rs), and the badge teaches ↓ — the
+    // badge is the only standing task surface since the live face retired.
+    if app.should_show_task_panel() {
+        let n = app.task_row_count();
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(
+            format!("{} {}", n, if n == 1 { "task" } else { "tasks" }),
+            Style::default().fg(theme.good),
+        ));
+        let unacked = app.task_panel.unacked_failures.len();
+        if unacked > 0 {
+            spans.push(Span::raw(" "));
+            spans.push(Span::styled(
+                format!("({unacked} failed)"),
+                Style::default().fg(Color::Red),
+            ));
+        }
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled("↓ to manage", Style::default().fg(theme.hint)));
+    }
     // Canvas face (1C): the spec-locked state words, green when the canvas is
     // simply there and red-bold on the crash face (row 16).
     if let Some(status) = &app.panel_status {

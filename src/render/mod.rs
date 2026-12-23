@@ -55,7 +55,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::task_panel::{TaskRow, ThinkingPanelState};
 
-use crate::task_view::{ActivityKind, TaskRowView, live_face_split};
+use crate::task_view::{ActivityKind, TaskRowView};
 
 use crate::theme::{ShellToken, SpanSpec, Theme};
 

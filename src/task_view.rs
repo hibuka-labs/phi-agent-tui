@@ -166,49 +166,6 @@ impl App {
     }
 }
 
-/// The live face's shown rows plus its two hidden counts (Rev 2026-11-04:
-/// past the 6-row cap, **corpses go first**, then the running tail). The
-/// trim passes run in that order, tail→head within each (the head of the
-/// list is where the eye lands); the pinned row is never trimmed, and a
-/// failure remnant only goes once nothing else is left (the physics floor —
-/// more than 6 unacked failures would otherwise blow the hard cap; the frame
-/// still lists everything). Returns `(shown, hidden_more, hidden_done)` where
-/// `hidden_done` counts trimmed rows already at a verdict.
-pub(crate) fn live_face_split(views: &[TaskRowView]) -> (Vec<TaskRowView>, usize, usize) {
-    const CAP: usize = task_layout::LIVE_FACE_ROWS;
-    let mut keep = vec![true; views.len()];
-    let mut hidden_more = 0usize;
-    let mut hidden_done = 0usize;
-    let over = |keep: &[bool]| keep.iter().filter(|k| **k).count() > CAP;
-    for pass in 0..3 {
-        while over(&keep) {
-            let victim = views.iter().enumerate().rev().find(|(i, v)| {
-                keep[*i]
-                    && !v.selected
-                    && match pass {
-                        0 => v.corpse && !v.remnant,
-                        1 => !v.corpse && !v.remnant,
-                        _ => true,
-                    }
-            });
-            let Some((i, _)) = victim else { break };
-            keep[i] = false;
-            if views[i].activity_kind == ActivityKind::Verdict {
-                hidden_done += 1;
-            } else {
-                hidden_more += 1;
-            }
-        }
-    }
-    let shown = views
-        .iter()
-        .zip(&keep)
-        .filter(|(_, k)| **k)
-        .map(|(v, _)| v.clone())
-        .collect();
-    (shown, hidden_more, hidden_done)
-}
-
 #[cfg(test)]
 #[path = "task_view_tests.rs"]
 mod task_view_tests;

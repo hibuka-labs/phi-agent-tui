@@ -1,12 +1,15 @@
-//! Task-frame focus machine — the three-state toggle (design 20261103,
-//! rows reworked Rev 2026-11-04: live rows replace the count strip).
+//! Task-list focus machine — the nav-ring (design
+//! `notes/task-panel-nav-ring-design.md` 2026-12-23, rows reworked Rev
+//! 2026-11-04: live rows replace the count strip).
 //!
-//! S0 collapsed ⇄ S1 open-unselected ⇄ S2 open-selected. `frame_open` is the
-//! single frame-visibility truth; S1 vs S2 is `focus`. Selection lands by
-//! **row id** (never index — rows vanish and indices shift). Split impl of
-//! `App` (methods live here, state stays on `App`): the toggle key, the list
-//! navigation keys, the D10 landing rule, ack bookkeeping and the frame's
-//! scroll window. Lifecycle/sweep bookkeeping stays in `task_panel`.
+//! Two states: S0 collapsed (FocusTarget::Input, no face) ⇄ S1 in-list
+//! (FocusTarget::TaskList(id), face visible). Entering is the ↓ ring landing
+//! on the TOP row; leaving is any boundary (↑ at the top / ↓ at the last row
+//! / Esc / typing) — the face vanishes with the focus and the root transcript
+//! returns. Selection lands by **row id** (never index — rows vanish and
+//! indices shift). Split impl of `App` (methods live here, state stays on
+//! `App`): the ring entry, the list navigation keys, the D10 ack rule and the
+//! frame's scroll window. Lifecycle/sweep bookkeeping stays in `task_panel`.
 
 use std::collections::HashSet;
 
@@ -18,15 +21,16 @@ use crate::task_layout::window_offset;
 /// (Rev 2026-11-04: rows hide at terminal, indices shift under the cursor).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FocusTarget {
-    /// Focus is on the input box (S0 collapsed / S1 open-unselected).
+    /// S0: the composer holds the focus and the list is not visible.
     Input,
-    /// S2: the frame is open and this row is selected (pinned).
+    /// S1: the face is open and this row is selected (pinned).
     TaskList(String),
 }
 
-/// Task panel UI state — the three-state toggle machine (design 20261103):
-/// S0 collapsed ⇄ S1 open-unselected ⇄ S2 open-selected. `frame_open` is the
-/// single frame-visibility truth; S1 vs S2 is `focus`.
+/// Task panel UI state — the nav-ring machine (design
+/// `notes/task-panel-nav-ring-design.md`): S0 collapsed ⇄ S1 in-list.
+/// `frame_open` is the single frame-visibility truth and tracks the focus:
+/// a face exists exactly while a row is selected.
 #[derive(Debug, Clone)]
 pub struct TaskPanel {
     /// Current focus position (`TaskList` carries the pinned row's id).
@@ -91,13 +95,15 @@ impl TaskPanel {
 impl App {
     /// Drop a stale selection whose row has left the display set (safety net
     /// — a pinned row is *kept* by the display filter, so this only fires on
-    /// true staleness, e.g. a background row GC'd under a wake debt).
+    /// true staleness, e.g. a background row GC'd under a wake debt). The
+    /// face leaves with the focus (nav-ring exit rule).
     pub(crate) fn clamp_task_focus(&mut self) {
         if let FocusTarget::TaskList(id) = &self.task_panel.focus {
             let id = id.clone();
             let alive = self.task_rows().iter().any(|r| r.id() == id);
             if !alive {
                 self.task_panel.focus = FocusTarget::Input;
+                self.task_panel.frame_open = false;
             }
         }
     }
@@ -119,80 +125,62 @@ impl App {
         );
     }
 
-    // ── Three-state toggle machine (S0 collapsed / S1 open-unselected /
-    //    S2 open-selected) ─────────────────────────────────────────────────
+    // ── Nav-ring machine (S0 collapsed / S1 in-list) ───────────────────────
 
-    /// Ctrl+T: S0 → S2 (open + enter the list, D10 landing) or S1 when the
-    /// list is empty; from S1/S2 → S0. Opening acks every outstanding
-    /// failure (the box is where they are listed). On an empty row set the
-    /// key is a no-op — there is no face to open (框跟着事走 — the frame follows the work).
-    pub fn toggle_task_panel(&mut self) {
-        if self.task_panel.frame_open {
-            self.task_panel.frame_open = false;
-            self.task_panel.focus = FocusTarget::Input;
-            // Closing walks away from the pin → it demotes to a corpse like
-            // any other (its death is a sweep's job, not this key's).
-        } else {
-            if self.task_rows().is_empty() {
-                return;
-            }
-            self.task_panel.frame_open = true;
-            self.enter_task_list();
-            self.task_panel.ack_failures();
+    /// The ↓ ring entry from the composer: S0 → S1 landing on the TOP row —
+    /// the user walks the list downward, so the landing is uniform (the `✗n`
+    /// badge is the failure alarm). Entering acks every outstanding failure
+    /// (D10: coming to look — the list is where they are shown). No-op on an
+    /// empty row set (框跟着事走 — the face follows the work).
+    pub fn open_task_list(&mut self) {
+        if self.task_panel.selected_id().is_some() {
+            return;
         }
+        let rows = self.task_rows();
+        let Some(first) = rows.first() else {
+            return;
+        };
+        let id = first.id().to_string();
+        self.task_panel.frame_open = true;
+        self.task_panel.focus = FocusTarget::TaskList(id.clone());
+        self.task_panel.touch(&id);
+        self.task_panel.ack_failures();
         self.clamp_task_focus();
         self.sync_task_window();
         self.auto_sweep();
     }
 
-    /// Enter the list (S2) at the D10 landing: the first unacked-failure row
-    /// when there is one (one step to the problem 一步到病灶), else the last row. An empty list lands
-    /// in S1 — there is no row to select.
-    fn enter_task_list(&mut self) {
-        let rows = self.task_rows();
-        if rows.is_empty() {
-            self.task_panel.focus = FocusTarget::Input;
-            return;
-        }
-        let landing = rows
-            .iter()
-            .position(|r| self.task_panel.unacked_failures.contains(r.id()))
-            .unwrap_or(rows.len() - 1);
-        let id = rows[landing].id().to_string();
-        self.task_panel.focus = FocusTarget::TaskList(id.clone());
-        self.task_panel.touch(&id);
+    /// The one exit rule (nav-ring §1): focus leaving a row makes the face
+    /// vanish and the root transcript return. The walked-away row demotes to
+    /// a corpse like any other (its death is a sweep's job); a sweep may be
+    /// due now.
+    fn exit_task_list(&mut self) {
+        self.task_panel.focus = FocusTarget::Input;
+        self.task_panel.frame_open = false;
+        self.sync_task_window();
+        self.auto_sweep();
     }
 
-    /// ↑: at the composer (S0/S1) it opens the frame and enters the list
-    /// (D10 landing); in S2 it moves the selection up (stops at row 0).
+    /// ↑ in the list: one row up, or back to the composer at the top row.
     pub fn task_list_up(&mut self) {
         let rows = self.task_rows();
-        match self.task_panel.selected_id() {
-            None => {
-                if rows.is_empty() {
-                    return;
-                }
-                self.task_panel.frame_open = true;
-                self.enter_task_list();
-                // Opening is coming to look — same ack rule as Ctrl+T (D10).
-                self.task_panel.ack_failures();
-            }
-            Some(id) => {
-                let Some(i) = rows.iter().position(|r| r.id() == id) else {
-                    return;
-                };
-                if let Some(prev) = rows.get(i.saturating_sub(1)) {
-                    let id = prev.id().to_string();
-                    self.task_panel.focus = FocusTarget::TaskList(id.clone());
-                    self.task_panel.touch(&id);
-                }
-            }
+        let Some(id) = self.task_panel.selected_id() else {
+            return;
+        };
+        let Some(i) = rows.iter().position(|r| r.id() == id) else {
+            return;
+        };
+        if i == 0 {
+            self.exit_task_list();
+            return;
         }
+        let id = rows[i - 1].id().to_string();
+        self.task_panel.focus = FocusTarget::TaskList(id.clone());
+        self.task_panel.touch(&id);
         self.sync_task_window();
     }
 
-    /// ↓ (S2 only — otherwise the key falls through to the composer): one
-    /// row down, or back to S1 when already on the last row.
+    /// ↓ in the list: one row down, or back to the composer at the last row.
     pub fn task_list_down(&mut self) {
         let rows = self.task_rows();
         let Some(id) = self.task_panel.selected_id() else {
@@ -205,16 +193,13 @@ impl App {
             let id = next.id().to_string();
             self.task_panel.focus = FocusTarget::TaskList(id.clone());
             self.task_panel.touch(&id);
+            self.sync_task_window();
         } else {
-            // S2 → S1 at the list end (the walked-away row demotes to a
-            // corpse; a death sweep may now be due).
-            self.task_panel.focus = FocusTarget::Input;
-            self.auto_sweep();
+            self.exit_task_list();
         }
-        self.sync_task_window();
     }
 
-    /// Home/End (S2 only): jump the selection to the first/last row.
+    /// Home/End (in-list only): jump the selection to the first/last row.
     pub fn task_list_home_end(&mut self, home: bool) {
         let rows = self.task_rows();
         if rows.is_empty() || self.task_panel.selected_id().is_none() {
@@ -229,7 +214,7 @@ impl App {
         self.sync_task_window();
     }
 
-    /// PgUp/PgDn (S2 only): move the selection by one window page; the
+    /// PgUp/PgDn (in-list only): move the selection by one window page; the
     /// window follows.
     pub fn task_list_page(&mut self, up: bool) {
         let rows = self.task_rows();
@@ -253,14 +238,13 @@ impl App {
         self.sync_task_window();
     }
 
-    /// Esc while in S2: drop back to S1 — the walked-away row demotes to a
-    /// corpse and the composer draft is untouched (D8); the second Esc falls
-    /// through to normal Esc semantics. Returns true when consumed.
+    /// Esc while in the list: back to the composer — the walked-away row
+    /// demotes to a corpse and the composer draft is untouched (D8); the
+    /// second Esc falls through to normal Esc semantics. Returns true when
+    /// consumed.
     pub fn task_list_escape(&mut self) -> bool {
         if self.task_panel.selected_id().is_some() {
-            self.task_panel.focus = FocusTarget::Input;
-            self.sync_task_window();
-            self.auto_sweep();
+            self.exit_task_list();
             true
         } else {
             false
@@ -276,9 +260,7 @@ impl App {
         if self.task_panel.selected_id().is_none() {
             return false;
         }
-        self.task_panel.focus = FocusTarget::Input;
-        self.sync_task_window();
-        self.auto_sweep();
+        self.exit_task_list();
         true
     }
 }

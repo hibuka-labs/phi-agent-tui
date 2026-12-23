@@ -1,5 +1,7 @@
-//! Input-history recall (#7): the fish-style ring on ↑/↓, Alt+↑/↓ keeping
-//! cursor moves, and the store roundtrip.
+//! Input-history recall (#7): the LINEAR recall ladder on ↑/↓ (nav-ring
+//! `notes/task-panel-nav-ring-design.md` §1 — ↓ leaves the draft slot into
+//! the task list instead of wrapping), Alt+↑/↓ keeping cursor moves, and the
+//! store roundtrip.
 
 use super::super::*;
 
@@ -16,20 +18,19 @@ fn up_recalls_and_replaces_the_composer() {
 }
 
 #[test]
-fn up_cycles_back_to_the_draft_and_wraps() {
+fn up_stops_at_the_oldest_entry() {
     let mut app = App::new();
     app.record_input("A");
     app.record_input("B");
     app.composer.insert_str("draft");
-    // B → A → the draft is a ring slot (循环找回) → around to B again.
+    // B → A → and there the ladder stops: no wraparound to the draft slot
+    // (循环找回 lives on ↓ now — the ring below the composer owns the exits).
     assert_eq!(app.handle_key(KeyCode::Up, KeyModifiers::NONE), None);
     assert_eq!(app.composer.text(), "B");
     assert_eq!(app.handle_key(KeyCode::Up, KeyModifiers::NONE), None);
     assert_eq!(app.composer.text(), "A");
     assert_eq!(app.handle_key(KeyCode::Up, KeyModifiers::NONE), None);
-    assert_eq!(app.composer.text(), "draft");
-    assert_eq!(app.handle_key(KeyCode::Up, KeyModifiers::NONE), None);
-    assert_eq!(app.composer.text(), "B");
+    assert_eq!(app.composer.text(), "A", "↑ on the oldest entry stays");
 }
 
 #[test]
@@ -72,7 +73,12 @@ fn editing_a_recalled_entry_breaks_the_cycle() {
     assert_eq!(app.composer.text(), "B");
     assert_eq!(app.handle_key(KeyCode::Up, KeyModifiers::NONE), None);
     assert_eq!(app.composer.text(), "A");
+    // ↑ at the oldest stops; ↓ finds the edited draft back (循环找回 on ↓).
     assert_eq!(app.handle_key(KeyCode::Up, KeyModifiers::NONE), None);
+    assert_eq!(app.composer.text(), "A");
+    assert_eq!(app.handle_key(KeyCode::Down, KeyModifiers::NONE), None);
+    assert_eq!(app.composer.text(), "B");
+    assert_eq!(app.handle_key(KeyCode::Down, KeyModifiers::NONE), None);
     assert_eq!(app.composer.text(), "B tweaked");
 }
 

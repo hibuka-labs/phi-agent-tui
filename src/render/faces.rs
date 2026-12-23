@@ -1,51 +1,12 @@
-//! Task row faces (live/frame/background) and row layout helpers.
+//! Task row faces (frame) and row layout helpers.
 
 use super::*;
 
-/// Render the task face: one row region, two modes (Rev 2026-11-04). The
-/// framed panel when open, else the frameless live face — both draw from the
-/// same row views; the live face is the box's row rendering with the files
-/// column stripped (column strip 剥列).
+/// Render the task face: the framed list while a row is focused (the nav-ring
+/// S1). The frameless live face is retired — the standing surface is the
+/// status badge (design `notes/task-panel-nav-ring-design.md` §3).
 pub(super) fn render_task_face(f: &mut Frame, app: &mut App, area: Rect) {
-    if app.task_panel.frame_open {
-        render_frame_face(f, app, area);
-    } else {
-        render_live_face(f, app, area);
-    }
-}
-
-/// The frameless live face: display rows hard-capped at 6 (corpses trimmed
-/// first, then the running tail — [`live_face_split`]) with the overflow
-/// line under them. No borders, no selection marker: when this face is up,
-/// the focus is at the composer (框跟着事走 — the frame follows the work).
-pub(super) fn render_live_face(f: &mut Frame, app: &mut App, area: Rect) {
-    let theme = app.theme();
-    let views = app.task_row_views();
-    let (shown, hidden_more, hidden_done) = live_face_split(&views);
-    let inner_w = area.width as usize;
-
-    // name 12–16 + flex activity; the files column is stripped.
-    let name_wanted = views
-        .iter()
-        .map(|v| phi_tui::width::str_width(v.name.as_str()))
-        .max()
-        .unwrap_or(0);
-    let gap = task_layout::column_gap(inner_w, name_wanted);
-    // marker+" ", glyph+" ", one gap between name and activity.
-    let cols_budget = inner_w.saturating_sub(4 + gap);
-    let (name_w, act_w) = task_layout::live_row_widths(cols_budget, name_wanted);
-
-    let mut lines: Vec<Line> = Vec::with_capacity(shown.len() + 1);
-    for v in &shown {
-        lines.push(task_row_line(v, name_w, None, gap, act_w, &theme));
-    }
-    if let Some(overflow) = task_layout::overflow_line(hidden_more, hidden_done, inner_w) {
-        lines.push(Line::from(Span::styled(
-            overflow,
-            Style::default().fg(theme.hint),
-        )));
-    }
-    f.render_widget(Paragraph::new(lines), area);
+    render_frame_face(f, app, area);
 }
 
 /// One row's spans — shared by both faces (the live face passes
@@ -167,33 +128,19 @@ pub(super) fn render_frame_face(f: &mut Frame, app: &mut App, area: Rect) {
     let theme = app.theme();
     let views = app.task_row_views();
     let total = views.len();
-    let in_s2 = matches!(app.task_panel.focus, FocusTarget::TaskList(_));
 
     // Title: the live row count plus the unacked-failure badge (cleared on
-    // S2 entry — D10); the close hint rides the top border's right end (one
-    // of only two `^T` homes). The wording lives with the string table.
+    // entry — D10). The wording lives with the string table.
     let title = task_layout::panel_title(total, app.task_panel.unacked_failures.len());
     // #3 任务面板框只留上边框: the frame keeps its top rule only — the rows
-    // read as a section under that rule, not as a box. The title and the
-    // close hint ride that one rule, so the row budget shrinks by one. Both
-    // are flanked by a rule stub and inset from the panel's endpoints
-    // (横条夹字，不顶两端) — the labels read as stations along the rule, not
-    // as caps glued to its ends.
-    let mut block = Block::default()
+    // read as a section under that rule, not as a box. The title rides that
+    // one rule, flanked by a rule stub and inset from the panel's endpoints
+    // (横条夹字，不顶两端) — the label reads as a station along the rule, not
+    // as a cap glued to its end.
+    let block = Block::default()
         .borders(Borders::TOP)
         .border_type(BorderType::Plain)
-        .title(format!("─ {title} "))
-        .title(
-            Line::from(Span::styled(
-                format!(" {} ─", task_layout::FRAME_CLOSE_HINT),
-                Style::default().fg(theme.hint),
-            ))
-            .right_aligned(),
-        );
-    if !in_s2 {
-        // S1: visible but nothing selected — the frame dims (theme.hint).
-        block = block.border_style(Style::default().fg(theme.hint));
-    }
+        .title(format!("─ {title} "));
     let inner = block.inner(area);
     f.render_widget(block, area);
 

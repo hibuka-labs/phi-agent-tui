@@ -373,14 +373,6 @@ impl App {
                 self.result_tier = self.result_tier.next();
                 None
             }
-            // Ctrl+T: toggle the task frame — closed opens it and enters the
-            // list (D10 landing), open collapses it (single meaning, no third
-            // state). Collapsing returns focus to the input box, so the main
-            // output area goes back to the root transcript with it.
-            Char(c) if ctrl && c == self.keymap.task_panel_toggle => {
-                self.toggle_task_panel();
-                None
-            }
             // Ctrl+V (also Cmd+V where the terminal forwards it — most
             // macOS terminals keep Cmd+V for their own Paste): paste a
             // screenshot as a pending attachment chip. Bracketed text
@@ -389,10 +381,11 @@ impl App {
             // text paste.
             Char('v') if ctrl || super_key => Some(Action::PasteImage),
             Esc => {
-                // D8: in S2 the first Esc only drops the selection back to
-                // S1 — navigation keys never touch the (invisible) draft.
-                // Input's Esc keeps its meaning: clear selection, else clear
-                // the composer (the draft is on screen there).
+                // D8: in the list the first Esc only walks back to the
+                // composer (the face leaves with the focus) — navigation
+                // keys never touch the (invisible) draft. Input's Esc keeps
+                // its meaning: clear selection, else clear the composer (the
+                // draft is on screen there).
                 if self.task_list_escape() {
                     return None;
                 }
@@ -407,7 +400,7 @@ impl App {
             // keyboard back to the composer first — the reply must be
             // readable on the root transcript. The pinned row demotes to a
             // corpse like any other (the sweep that reaps it is a death
-            // sweep's job). ↑↓/Esc/Ctrl+T/Home/End/PgUp/PgDn never steal —
+            // sweep's job). ↑↓/Esc/Home/End/PgUp/PgDn never steal —
             // they are the list's own keys.
             Enter if ctrl => {
                 self.steal_focus_to_composer();
@@ -553,17 +546,17 @@ impl App {
                 if self.composer.cursor().0 == 0 && !self.queued_steer.is_empty() {
                     return Some(Action::TakeBackQueued);
                 }
-                // The existing enter-list key: at the composer (S0/S1) it
-                // opens/enters the list at the D10 landing; in S2 it moves
-                // the selection up (stops at row 0).
-                if self.should_show_task_panel() {
+                // In-list ↑: one row up, or back to the composer at the top
+                // row (nav-ring §1 — the face leaves with the focus).
+                if matches!(self.task_panel.focus, crate::app::FocusTarget::TaskList(_)) {
                     self.task_list_up();
                     return None;
                 }
-                // History recall (#7): fish-style ring whose slots include
-                // the draft — ↑ past the oldest finds back what you were
-                // typing. With no history the key keeps its cursor meaning.
-                if !self.input_history.is_empty() {
+                // History recall (#7): the ring is LINEAR at the top — ↑ on
+                // the oldest entry stays there (no wraparound; only the ↓
+                // direction leaves the ring, into the task list). With no
+                // history the key keeps its cursor meaning.
+                if !self.input_history.is_empty() && !self.input_history.at_oldest_edge() {
                     let current = self.composer.text();
                     if let Some(entry) = self.input_history.up(&current) {
                         // Recall mark (replay forensics): a recalled draft
@@ -579,22 +572,34 @@ impl App {
                 None
             }
             Down => {
-                // Task-list ↓ is S2-only (边界键全表): one row down, or back
-                // to S1 past the full list's last row. In S0/S1 the key is
-                // inert for the panel and falls through to the composer.
+                // In-list ↓: one row down, or back to the composer at the
+                // last row (nav-ring §1).
                 if matches!(self.task_panel.focus, crate::app::FocusTarget::TaskList(_)) {
                     self.task_list_down();
                     return None;
                 }
-                // While a recall cycle is live, ↓ walks newer — through the
-                // draft slot and around. Idle (or after an edit), the key
-                // keeps its cursor meaning.
-                let current = self.composer.text();
-                if let Some(entry) = self.input_history.down(&current) {
-                    self.set_composer_text(&entry);
+                // History recall (#7): the ring is LINEAR at the draft — ↓ on
+                // the draft slot leaves it instead of wrapping to the oldest
+                // entry. Idle (or after an edit), the key keeps its meaning.
+                if !self.input_history.at_draft_edge() {
+                    let current = self.composer.text();
+                    if let Some(entry) = self.input_history.down(&current) {
+                        tracing::info!(bytes = entry.len(), "tui: history recall -> composer");
+                        self.set_composer_text(&entry);
+                        return None;
+                    }
+                }
+                // The cursor keeps its meaning first (multi-line drafts).
+                if self.composer.cursor().0 + 1 < self.composer.lines().len() {
+                    self.composer.move_down();
                     return None;
                 }
-                self.composer.move_down();
+                // The ring's exit edge (nav-ring §1): history has nothing
+                // newer and the cursor is on the last line — ↓ walks into the
+                // task list at the TOP row. No rows, no face (框跟着事走).
+                if self.should_show_task_panel() {
+                    self.open_task_list();
+                }
                 None
             }
             Home => {

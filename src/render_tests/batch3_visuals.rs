@@ -63,12 +63,18 @@ fn the_task_frame_draws_a_top_rule_and_no_box() {
 }
 
 #[test]
-fn the_frame_close_hint_still_rides_the_top_rule() {
+fn no_key_hint_rides_the_task_rule() {
+    // nav-ring design §4: Ctrl+T is gone — the rule carries the title only,
+    // and no retired key wording may come back to the chrome.
     let mut app = panel_app();
     let snap = crate::render::snapshot_text(&mut app, 80, 24);
     assert!(
-        snap.contains("^T close"),
-        "the close hint must stay on the rule:\n{snap}"
+        !snap.contains("^T") && !snap.contains("Ctrl+T"),
+        "no key hint may ride the chrome:\n{snap}"
+    );
+    assert!(
+        snap.contains("Tasks ("),
+        "the title must still ride the rule:\n{snap}"
     );
 }
 

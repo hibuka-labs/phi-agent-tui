@@ -366,62 +366,12 @@ fn window_offset_keeps_every_row_reachable() {
     assert!(seen.iter().all(|s| *s));
 }
 
-// ── live face (Rev 2026-11-04) ───────────────────────────────────────────
+// ── panel title ───────────────────────────────────────────────────────────
 
 #[test]
 fn panel_title_badge_only_while_unacked() {
     assert_eq!(panel_title(4, 0), "Tasks (4)");
     assert_eq!(panel_title(4, 2), "Tasks (4) · 2 new");
-}
-
-#[test]
-fn live_face_height_caps_shrinks_suppresses() {
-    assert_eq!(live_face_height(3, false, 10), 3);
-    assert_eq!(live_face_height(3, true, 10), 4); // overflow line under the rows
-    assert_eq!(live_face_height(9, true, 10), 7); // rows cap at 6
-    assert_eq!(live_face_height(3, true, 3), 3); // shrink to what fits
-    assert_eq!(live_face_height(3, true, 0), 0); // suppressed
-}
-
-#[test]
-fn live_row_widths_strip_the_files_column() {
-    assert_eq!(live_row_widths(40, 16), (16, 24));
-    assert_eq!(live_row_widths(20, 5), (12, 8)); // name floor 12
-    // #13 任务列宽: the name column now caps at 28, not 16.
-    assert_eq!(live_row_widths(20, 100), (20, 0)); // physics: the name eats it
-    assert_eq!(live_row_widths(40, 100), (28, 12)); // name cap 28
-    // Physics: the name alone may eat the whole budget.
-    assert_eq!(live_row_widths(10, 16), (10, 0));
-    assert_eq!(live_row_widths(0, 16), (0, 0));
-}
-
-#[test]
-fn overflow_line_counts_and_degrades_tail_first() {
-    assert_eq!(overflow_line(0, 0, 80), None); // nothing hidden → no line
-    assert_eq!(
-        overflow_line(3, 2, 80),
-        Some("+ 3 more · + 2 done · ^T tasks".to_string())
-    );
-    assert_eq!(
-        overflow_line(3, 0, 80),
-        Some("+ 3 more · ^T tasks".to_string())
-    );
-    assert_eq!(
-        overflow_line(0, 2, 80),
-        Some("+ 2 done · ^T tasks".to_string())
-    );
-    // The hint dies first (discoverability, not data), then the done count.
-    assert_eq!(
-        overflow_line(3, 2, w("+ 3 more · + 2 done")),
-        Some("+ 3 more · + 2 done".to_string())
-    );
-    assert_eq!(
-        overflow_line(3, 2, w("+ 3 more")),
-        Some("+ 3 more".to_string())
-    );
-    // Physics: hard-cut from the head's tail.
-    let got = overflow_line(30, 2, 5).unwrap();
-    assert!(w(&got) <= 5, "overflow line overshoots: {got:?}");
 }
 
 // ── row columns ──────────────────────────────────────────────────────────

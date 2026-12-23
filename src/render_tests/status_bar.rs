@@ -1,7 +1,131 @@
 //! The bottom status bar.
 
 use super::super::*;
-use crate::app::TuiEvent;
+use crate::app::{SubAgentState, SubAgentStatus, TuiEvent};
+use std::time::Instant;
+
+/// A running sub-agent row for badge fixtures.
+fn running_agent(name: &str) -> SubAgentState {
+    SubAgentState {
+        name: name.to_string(),
+        status: SubAgentStatus::Running,
+        files: Vec::new(),
+        started_at: Instant::now(),
+        completed_at: None,
+        last_tool_at: Instant::now(),
+        events: Vec::new(),
+    }
+}
+
+// ── Task badge (nav-ring design §3: N task(s) + ✗n + ↓ to manage) ───────────
+
+#[test]
+fn task_badge_counts_rows_with_the_manage_hint() {
+    let mut app = App::new();
+    app.sub_agents.insert("root/a".into(), running_agent("aaa"));
+    app.sub_agents.insert("root/b".into(), running_agent("bbb"));
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(bar.contains("2 tasks"), "badge counts the rows:\n{snap}");
+    assert!(bar.contains("↓ to manage"), "the badge teaches ↓:\n{snap}");
+    assert!(
+        !bar.contains("✗"),
+        "no failure mark without failures:\n{snap}"
+    );
+}
+
+#[test]
+fn task_badge_speaks_singular_and_stays_quiet_without_rows() {
+    let mut app = App::new();
+    app.sub_agents.insert("root/a".into(), running_agent("aaa"));
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(bar.contains("1 task "), "singular for one:\n{snap}");
+
+    // No rows: no badge, no hint — the bar is the mode block alone.
+    let mut app = App::new();
+    app.push_system("hello");
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(!bar.contains("task"), "quiet bar without rows:\n{snap}");
+    assert!(!bar.contains("to manage"), "no dangling hint:\n{snap}");
+}
+
+#[test]
+fn task_badge_marks_unacked_failures() {
+    let mut app = App::new();
+    app.sub_agents.insert("root/a".into(), running_agent("aaa"));
+    app.sub_agents.insert("root/b".into(), running_agent("bbb"));
+    app.mark_sub_agent_finished(
+        "root/b",
+        SubAgentStatus::Failed {
+            summary: "boom".into(),
+        },
+    );
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(
+        bar.contains("(1 failed)"),
+        "the alarm rides the badge:\n{snap}"
+    );
+}
+
+#[test]
+fn task_badge_wears_green_with_a_dim_hint_and_red_failures() {
+    let mut app = App::new();
+    app.sub_agents.insert("root/a".into(), running_agent("aaa"));
+    app.mark_sub_agent_finished(
+        "root/a",
+        SubAgentStatus::Failed {
+            summary: "boom".into(),
+        },
+    );
+    let runs = snapshot_row_colors(&mut app, 80, 24, "1 task");
+    let theme = app.theme();
+    let count = runs
+        .iter()
+        .find(|(t, _)| t.contains("1 task"))
+        .expect("count run");
+    assert_eq!(count.1, theme.good, "the count wears the green slot");
+    let fail = runs
+        .iter()
+        .find(|(t, _)| t.contains("failed"))
+        .expect("failure run");
+    assert_eq!(fail.1, Color::Red, "the failure count is red");
+    let hint = runs
+        .iter()
+        .find(|(t, _)| t.contains("to manage"))
+        .expect("hint run");
+    assert_eq!(hint.1, theme.hint, "the hint stays dim");
+}
+
+#[test]
+fn the_live_face_is_retired_the_badge_is_the_only_standing_surface() {
+    let mut app = App::new();
+    app.sub_agents
+        .insert("root/probe".into(), running_agent("zzz-probe"));
+    app.push_system("hello");
+    let snap = snapshot_text(&mut app, 80, 24);
+    assert!(
+        !snap.contains("zzz-probe"),
+        "no standing task rows above the composer:\n{snap}"
+    );
+    assert!(
+        snap.lines().last().unwrap_or_default().contains("1 task"),
+        "the badge is the standing surface:\n{snap}"
+    );
+
+    // The rows still render — inside the frame, opened through the ↓ ring.
+    app.handle_key(
+        crossterm::event::KeyCode::Down,
+        crossterm::event::KeyModifiers::NONE,
+    );
+    let snap = snapshot_text(&mut app, 80, 24);
+    assert!(
+        snap.contains("zzz-probe"),
+        "the framed list shows the rows:\n{snap}"
+    );
+}
 
 // ── Bottom status bar (mode block left, status-driven right slot) ──────────
 

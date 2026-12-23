@@ -322,11 +322,6 @@ pub fn panel_title(total: usize, unacked_failures: usize) -> String {
     }
 }
 
-/// The frame's key hint — one of only two places `^T` is ever spelled (the
-/// other is the live face's overflow line). Not a standing hint: it lives in
-/// the frame chrome, next to the thing it opens.
-pub const FRAME_CLOSE_HINT: &str = "^T close";
-
 /// Content rows inside the task frame at full size (6 + 1 border = 7).
 ///
 /// #3 任务面板框只留上边框: the frame draws its top rule only, so it spends
@@ -336,10 +331,6 @@ pub const FRAME_CONTENT_ROWS: usize = 6;
 pub const FRAME_MIN_CONTENT: usize = 1;
 /// Border rows the frame spends on its chrome (the top rule — the only one).
 pub const FRAME_BORDER_ROWS: usize = 1;
-
-/// Hard row cap of the frameless live face (Rev 2026-11-04: hard 6-row cap 限高 6 行硬).
-/// Same budget as the frame's content rows — one row region, two modes.
-pub const LIVE_FACE_ROWS: usize = FRAME_CONTENT_ROWS;
 
 /// Panel height in terminal rows for `rows` live rows with `avail` rows to
 /// spare: `min(rows, 6) + 2` (content + borders), content shrinking 6→1 on
@@ -356,17 +347,6 @@ pub fn frame_height(rows: usize, avail: u16) -> u16 {
     } else {
         0
     }
-}
-
-/// Frameless live-face height for `shown` rows already trimmed to the cap,
-/// with `overflow` riding under them when rows were trimmed away. Shrinks on
-/// short terminals like the frame does; suppressed (0) below one row.
-pub fn live_face_height(shown: usize, overflow: bool, avail: u16) -> u16 {
-    let want = shown.min(LIVE_FACE_ROWS) as u16 + u16::from(overflow);
-    if want <= avail {
-        return want;
-    }
-    if avail >= 1 { avail } else { 0 }
 }
 
 /// Keep the selection visible in a `view_rows` window over `total` rows with
@@ -430,49 +410,6 @@ pub fn column_widths(inner_w: usize, name_wanted: usize) -> (usize, usize, usize
         act_w = 0;
     }
     (name_w, files_w, act_w)
-}
-
-/// Frameless live-face widths `(name, activity)` — the box's columns with the
-/// files column stripped (Rev 2026-11-04: the row render reuses the frame's row render 剥列).
-pub fn live_row_widths(inner_w: usize, name_wanted: usize) -> (usize, usize) {
-    // #13 任务列宽: the live face shares the frame's name width.
-    let mut name_w = name_wanted.clamp(NAME_MIN, NAME_MAX);
-    let mut act_w = inner_w.saturating_sub(name_w);
-    if name_w > inner_w {
-        name_w = inner_w;
-        act_w = 0;
-    }
-    (name_w, act_w)
-}
-
-/// The live face's overflow line (Rev 2026-11-04 mock `+ 3 more · + 2 done ·
-/// ^T tasks`): hidden-row counts after the 6-row trim, then the only key
-/// hint outside the frame. Parts degrade away as width tightens — the hint
-/// first (weakest tenant, it is discoverability, not data), then the done
-/// count. `None` when nothing is hidden (the line exists for overflow only).
-pub fn overflow_line(hidden_more: usize, hidden_done: usize, width: usize) -> Option<String> {
-    if hidden_more == 0 && hidden_done == 0 {
-        return None;
-    }
-    let mut parts: Vec<String> = Vec::new();
-    if hidden_more > 0 {
-        parts.push(format!("+ {hidden_more} more"));
-    }
-    if hidden_done > 0 {
-        parts.push(format!("+ {hidden_done} done"));
-    }
-    parts.push("^T tasks".to_string());
-    // Degrade by dropping tail parts — the hint first (weakest tenant), then
-    // the done count; the `more` count is the strongest data.
-    for keep in (1..=parts.len()).rev() {
-        let line = parts[..keep].join(" · ");
-        if fits(&line, width) {
-            return Some(line);
-        }
-    }
-    // Physics: whatever data remains, hard-cut from the tail.
-    let data = parts[..parts.len() - 1].join(" · ");
-    Some(elide(&data, width, Elide::Head))
 }
 
 /// The files cell: `1 file` / `2 files` (mockup form; a count, not a list —
