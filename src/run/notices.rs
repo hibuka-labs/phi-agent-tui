@@ -62,22 +62,6 @@ pub(super) fn restore_after_panic(out: &mut impl io::Write) {
     restore_terminal_mode(out);
 }
 
-/// One-line startup notice for Apple Terminal users. Terminal.app forwards
-/// wheel/trackpad events to the app only while View → Allow Mouse Reporting
-/// is checked for that window (the macOS default is ON — an unchecked window
-/// is almost always a prior ⌘R/“refresh” toggle). When it is off, the swipe
-/// is swallowed by the terminal itself and scrolling silently dies.
-/// `term_program` is the value of `$TERM_PROGRAM`; only `Apple_Terminal`
-/// gets the notice.
-pub(super) fn terminal_scroll_notice(term_program: Option<&str>) -> Option<String> {
-    if term_program != Some("Apple_Terminal") {
-        return None;
-    }
-    Some(
-        "Note: wheel/trackpad scroll needs View > Allow Mouse Reporting - fn+Up/fn+Down page history".to_string(),
-    )
-}
-
 /// Exit-time diagnostic. Printed to the restored terminal when an entire run
 /// in Apple Terminal never received a single wheel event even though the
 /// transcript was taller than one screen — the exact fingerprint of Allow

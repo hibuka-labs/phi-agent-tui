@@ -18,7 +18,7 @@ pub(super) use layout::*;
 pub(super) use output_line_rows::*;
 
 pub use frame::draw;
-pub use screen_watch::{audit_buffer, check_row};
+pub use screen_watch::{audit_buffer, check_row, ctrl_count};
 pub use snapshot::{
     buffer_to_text, snapshot_process_line_colors, snapshot_row_colors, snapshot_text,
 };

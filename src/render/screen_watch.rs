@@ -13,6 +13,11 @@
 //! width policy, and logs a WARN that points at the offending glyph, its
 //! cell, and its row. It never repaints (the 2026-12-10 no-blind-remediation
 //! ruling); the log is the witness.
+//!
+//! Control characters in painted cells are the same displacement by other
+//! means: a `\r` written raw rewinds the tty cursor mid-row. ratatui's
+//! `set_stringn` filters control chars, so a cell holding one means a write
+//! bypassed that filter — worth naming on the frame it happens.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -40,6 +45,9 @@ pub enum HitKind {
     /// A 2-budget glyph sitting on the last cell — one extra column of font
     /// disagreement wraps it.
     EdgeGlyph,
+    /// A control char in a painted cell — written raw it moves the tty cursor
+    /// (a `\r` rewinds the row) and the grid shifts under the diff renderer.
+    ControlGlyph,
 }
 
 impl std::fmt::Display for HitKind {
@@ -47,8 +55,17 @@ impl std::fmt::Display for HitKind {
         match self {
             HitKind::OversizeRow => write!(f, "oversize-row"),
             HitKind::EdgeGlyph => write!(f, "edge-glyph"),
+            HitKind::ControlGlyph => write!(f, "control-glyph"),
         }
     }
+}
+
+/// Suspicious control chars in text bound for the grid: C0 except newline
+/// (a line break is legitimate). A `\r` here is the CR-line-ended clipboard
+/// fingerprint (incident 20261221_4a22cd52; again 20261210_52e9fd86's
+/// 2026-12-23 resumed run).
+pub fn ctrl_count(s: &str) -> usize {
+    s.chars().filter(|c| c.is_control() && *c != '\n').count()
 }
 
 /// Pure core: audit one painted row. `cells` is `(x, symbol)` in left-to-right
@@ -67,6 +84,19 @@ pub fn check_row(y: u16, cols: u16, cells: &[(u16, &str)]) -> Vec<WatchHit> {
     };
     let mut drawn = 0usize;
     for &(x, sym) in cells {
+        // Control chars are not width citizens — ratatui's set_stringn drops
+        // them, so a cell holding one means a write bypassed the filter.
+        // Flag it before any width math.
+        if sym.chars().any(char::is_control) {
+            hits.push(WatchHit {
+                row: y,
+                col: x,
+                glyph: sym.chars().take(8).collect(),
+                reason: HitKind::ControlGlyph,
+                row_text: row_text.clone(),
+            });
+            continue;
+        }
         let w = str_width(sym);
         if drawn + w > cols as usize {
             hits.push(WatchHit {
@@ -105,6 +135,16 @@ pub fn audit(rows: &[(u16, Vec<(u16, String)>)], cols: u16) -> usize {
             found += 1;
             let n = SEEN.fetch_add(1, Ordering::Relaxed);
             if n < 8 || n.is_multiple_of(200) {
+                let what = match hit.reason {
+                    HitKind::ControlGlyph => {
+                        "screen-watch: a control char in a painted cell moves the tty cursor — \
+                         the grid shifts under the diff renderer"
+                    }
+                    _ => {
+                        "screen-watch: a glyph's drawn width crosses the terminal edge — \
+                         this run wraps and shifts the grid under the diff renderer"
+                    }
+                };
                 tracing::warn!(
                     target: "phi_agent_tui::render::screen_watch",
                     row = hit.row,
@@ -112,8 +152,7 @@ pub fn audit(rows: &[(u16, Vec<(u16, String)>)], cols: u16) -> usize {
                     reason = %hit.reason,
                     glyph = %hit.glyph.escape_debug(),
                     row_text = %hit.row_text.escape_debug(),
-                    "screen-watch: a glyph's drawn width crosses the terminal edge — \
-                     this run wraps and shifts the grid under the diff renderer"
+                    "{}", what
                 );
             }
         }
@@ -203,6 +242,27 @@ mod tests {
     fn a_quiet_row_reports_nothing() {
         let cells = vec![(0, "h"), (1, "i")];
         assert!(check_row(3, 10, &cells).is_empty());
+    }
+
+    #[test]
+    fn a_carriage_return_cell_is_the_incident_shape() {
+        // 2026-12-23 (20261210_52e9fd86's resumed run): a cell can hold a
+        // control char only when a write bypasses set_stringn's filter (it
+        // drops them — ratatui-core buffer.rs). Name that class before any
+        // width math: a `\r` written raw rewinds the tty cursor mid-row.
+        let cells = vec![(0, "云"), (2, "效"), (4, "\r"), (5, "脚")];
+        let hits = check_row(55, 80, &cells);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].reason, HitKind::ControlGlyph);
+        assert_eq!(hits[0].col, 4);
+        assert_eq!(hits[0].glyph, "\r");
+    }
+
+    #[test]
+    fn ctrl_count_finds_the_cr_fingerprint_but_not_newlines() {
+        assert_eq!(ctrl_count("rm -f a\rtar xvf b"), 1);
+        assert_eq!(ctrl_count("line\nbreak is fine"), 0);
+        assert_eq!(ctrl_count("tab\there"), 1);
     }
 
     #[test]

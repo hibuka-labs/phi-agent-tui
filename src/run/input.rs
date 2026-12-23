@@ -188,7 +188,8 @@ pub(super) async fn drain_input(
                             // own face here.
                             tracing::info!(
                                 bytes = text.len(),
-                                head = %text.chars().take(40).collect::<String>(),
+                                head = %text.chars().take(40).collect::<String>().escape_debug(),
+                                ctrl = crate::render::ctrl_count(&text),
                                 "tui: submit -> run"
                             );
                             let images = app.take_pending_images();
@@ -291,7 +292,18 @@ pub(super) async fn drain_input(
                             // invalidates ratatui's diff cache so every
                             // cell goes back out, overwriting whatever
                             // the terminal clipped or left stale.
-                            tracing::info!("ctrl+l: forced full repaint");
+                            // Heal snapshot (forensics): what the composer
+                            // holds when the user reaches for the repair —
+                            // the draft is the garble's prime suspect carrier
+                            // (CR fingerprints, long runs), and the press is
+                            // the moment the user points at the screen.
+                            let draft = app.composer.text();
+                            tracing::info!(
+                                chars = draft.chars().count(),
+                                ctrl = crate::render::ctrl_count(&draft),
+                                draft = %draft.chars().take(200).collect::<String>().escape_debug(),
+                                "ctrl+l: forced full repaint"
+                            );
                             terminal.clear()?;
                             *dirty = true;
                             app.set_notice("screen redrawn");
@@ -394,6 +406,8 @@ pub(super) async fn drain_input(
                                 }
                                 tracing::info!(
                                     bytes = payload.text.len(),
+                                    head = %payload.text.chars().take(40).collect::<String>().escape_debug(),
+                                    ctrl = crate::render::ctrl_count(&payload.text),
                                     "tui: steer queued (deliver at next boundary)"
                                 );
                                 agent.runtime().steer_with_images(body, attachments);
@@ -519,7 +533,8 @@ pub(super) async fn drain_input(
                 } else {
                     tracing::info!(
                         bytes = text.len(),
-                        head = %text.chars().take(40).collect::<String>(),
+                        head = %text.chars().take(40).collect::<String>().escape_debug(),
+                        ctrl = crate::render::ctrl_count(&text),
                         "tui: paste into composer"
                     );
                     app.paste(&text);

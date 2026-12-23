@@ -608,8 +608,12 @@ pub struct ShellSpec {
     pub title_gen: Option<TitleSlot>,
     /// Boot-time notices (e.g. socket-board load errors) the shell prints
     /// on the first frame — once per process, never replayed on a session
-    /// switch.
+    /// switch. Each prints as `! {notice}`.
     pub startup_notices: Vec<String>,
+    /// Boot-time quiet hints the shell prints on the first frame as-is (no
+    /// marker) in the quiet grey chrome voice — once per process, never
+    /// replayed on a session switch.
+    pub startup_hints: Vec<String>,
     /// Update checking ([`UpdateSlot`]). `None` = no update feature at all —
     /// `/upgrade` then has no row and no action.
     pub update: Option<UpdateSlot>,

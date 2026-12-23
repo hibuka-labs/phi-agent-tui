@@ -239,6 +239,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         commands,
         title_gen,
         mut startup_notices,
+        mut startup_hints,
         update,
         tips,
         mut notices,
@@ -621,6 +622,10 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         for notice in std::mem::take(&mut startup_notices) {
             app.push_chrome_line(&format!("! {notice}"), ShellToken::Faint);
         }
+        // Quiet boot hints print as-is in the same grey chrome voice.
+        for hint in std::mem::take(&mut startup_hints) {
+            app.push_chrome_line(&hint, ShellToken::Faint);
+        }
 
         // Replay historical messages into the transcript so the user sees the
         // previous conversation (not just a blank screen) after --resume.
@@ -658,16 +663,6 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                 let title = read_session_title(&session_dir);
                 app.push_system(&resume_digest_line(&archived, fresh, title));
             }
-        }
-
-        // Terminal.app forwards wheel/trackpad events to the app only while
-        // View → Allow Mouse Reporting is checked for the window; when off, the
-        // swipe is swallowed by the terminal and scrolling silently dies. Give
-        // Apple Terminal users the menu path plus the keyboard fallback
-        // (fn+Up/Down = PgUp/PgDn) up front.
-        if let Some(notice) = terminal_scroll_notice(std::env::var("TERM_PROGRAM").ok().as_deref())
-        {
-            app.push_chrome_line(&notice, ShellToken::Faint);
         }
 
         // Track user messages for title generation at the 10-message threshold.

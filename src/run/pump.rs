@@ -568,7 +568,15 @@ pub(super) async fn pump(
             &probe.recent(),
         );
         if result.is_band_shift() {
-            tracing::warn!("{}", crate::screen_probe::format_result(result));
+            // Forensics: what the composer holds at the moment the grid is
+            // seen to have moved — the content witness beside the position.
+            let draft = app.composer.text();
+            tracing::warn!(
+                composer = %draft.chars().take(120).collect::<String>().escape_debug(),
+                composer_ctrl = crate::render::ctrl_count(&draft),
+                "{}",
+                crate::screen_probe::format_result(result)
+            );
         } else {
             tracing::debug!("{}", crate::screen_probe::format_result(result));
         }

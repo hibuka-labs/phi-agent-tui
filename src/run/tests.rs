@@ -56,19 +56,6 @@ mod resume_digest_tests {
         assert!(line.contains("0 turns, 2 messages"), "{line}");
     }
 
-    /// Terminal.app needs View → Allow Mouse Reporting before wheel events
-    /// reach the app; users get an actionable notice instead of a dead
-    /// trackpad. Other terminals (iTerm2, Ghostty, ...) are untouched.
-    #[test]
-    fn scroll_notice_targets_apple_terminal_only() {
-        let notice = terminal_scroll_notice(Some("Apple_Terminal")).expect("notice expected");
-        assert!(notice.contains("Allow Mouse Reporting"), "{notice}");
-        assert!(notice.contains("fn+Up"), "{notice}");
-        assert_eq!(terminal_scroll_notice(Some("iTerm.app")), None);
-        assert_eq!(terminal_scroll_notice(Some("ghostty")), None);
-        assert_eq!(terminal_scroll_notice(None), None);
-    }
-
     /// The exit diagnostic fires only for the full failure fingerprint in
     /// Apple Terminal: zero wheel events all run, and there was more history
     /// than one screen. Any wheel event, another terminal, or a short
