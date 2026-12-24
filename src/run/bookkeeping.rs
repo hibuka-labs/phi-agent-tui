@@ -1,7 +1,7 @@
 //! The turn bookkeeping every runner writes after a turn: the per-turn
 //! event log (`turn_NNN.jsonl`), the window snapshot (`messages.jsonl`).
 //!
-//! The TUI's turn runner ([`super::agent_loop`]) and the headless runner
+//! The TUI's turn runner ([`super::agent_loop()`]) and the headless runner
 //! ([`super::headless`]) share these two writes — a single source keeps the
 //! on-disk shape the same whichever way the session was driven.
 
