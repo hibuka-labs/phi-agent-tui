@@ -347,7 +347,7 @@ mod replay_tests {
     fn replay_keeps_head_and_tail_and_marks_the_hidden_middle() {
         let mut app = App::new();
         let msgs: Vec<ChatMessage> = (0..10)
-            .map(|i| ChatMessage::user(&format!("m{i}")))
+            .map(|i| ChatMessage::user(format!("m{i}")))
             .collect();
         replay_messages_to_transcript(&mut app, &[], &msgs, 2);
         let text: Vec<&str> = app
@@ -389,7 +389,7 @@ mod replay_tests {
     fn replay_limit_zero_replays_everything() {
         let mut app = App::new();
         let msgs: Vec<ChatMessage> = (0..10)
-            .map(|i| ChatMessage::user(&format!("m{i}")))
+            .map(|i| ChatMessage::user(format!("m{i}")))
             .collect();
         replay_messages_to_transcript(&mut app, &[], &msgs, 0);
         let text: Vec<&str> = app

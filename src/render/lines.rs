@@ -181,11 +181,21 @@ pub(super) fn thought_heading(raw: &str) -> Option<String> {
 /// expansion must never still be hiding text. The full text always stays in
 /// the record; the cut is display-only.
 pub(super) fn meta_row_budget(app: &App) -> Option<usize> {
-    const META_ROW_MAX_COLS: usize = 180;
     match app.result_tier {
         ResultTier::Expanded => None,
-        _ => Some(app.transcript.wrap_width().min(META_ROW_MAX_COLS)),
+        _ => Some(meta_row_width(app)),
     }
+}
+
+/// The meta rows' width ceiling: on a huge terminal an elided command row
+/// past 180 columns reads as noise.
+const META_ROW_MAX_COLS: usize = 180;
+
+/// Width in columns the meta rows (tool call rows) render within. The
+/// thinking panel shares it so the box and the rows end at the same right
+/// edge — one budget, one source.
+pub(super) fn meta_row_width(app: &App) -> usize {
+    app.transcript.wrap_width().min(META_ROW_MAX_COLS)
 }
 
 /// Split an elision budget into `(head, tail)` for
@@ -247,11 +257,15 @@ pub(super) fn tool_invocation_line(
         ToolState::Queued => "●",
         ToolState::Failed | ToolState::Denied => "x",
     };
+    // The marker slot is a fixed 2 columns: the budgeted `●` fills it, a
+    // narrower glyph (`x`, an ASCII spinner) pads out to it. The name starts
+    // right after the slot — the text column (col 2) comments and thinking
+    // ride too.
+    let pad = 2usize.saturating_sub(phi_tui::width::str_width(glyph));
     let args = match max_cols {
         Some(budget) => {
-            // glyph + space + name + gap — the glyph is budgeted, not assumed
-            // one column (`●` pays 2 so CJK fonts fit either way).
-            let used = phi_tui::width::str_width(glyph) + 1 + who.chars().count() + 2;
+            // marker slot (2) + name + gap — the slot is constant either way.
+            let used = 2 + who.chars().count() + 2;
             let avail = budget.saturating_sub(used).max(12);
             if lone_purpose {
                 // An intent phrase is head-kept — a middle cut would leave
@@ -265,8 +279,11 @@ pub(super) fn tool_invocation_line(
         None => args_text.to_string(),
     };
     let mut spans = vec![
-        Span::styled(glyph.to_string(), tool_state_style(state, theme)),
-        Span::styled(format!(" {who}"), tool_row_face_style(state, theme)),
+        Span::styled(
+            format!("{glyph}{}", " ".repeat(pad)),
+            tool_state_style(state, theme),
+        ),
+        Span::styled(who.to_string(), tool_row_face_style(state, theme)),
     ];
     if !args.is_empty() {
         spans.push(Span::styled(

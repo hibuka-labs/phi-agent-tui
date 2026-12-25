@@ -15,16 +15,21 @@ const DIFF_ADD_BG: Color = Color::Rgb(0x23, 0x4d, 0x23);
 const DIFF_DEL_BG: Color = Color::Rgb(0x5c, 0x21, 0x21);
 /// Near-white body text on a dark diff band.
 const DIFF_BAND_FG: Color = Color::Rgb(0xe6, 0xe6, 0xe6);
-/// The block hangs under the call row at the caption's indent (CC's nesting).
-const DIFF_INDENT: &str = "  ";
+/// The block hangs at the ladder's content column — where a result row's
+/// answer starts (`  < ` is the connector) — so the diff reads as more of the
+/// same answer, CC's nesting.
+const DIFF_INDENT: &str = "    ";
 
 /// One content visual row: the styled row, its plain-text twin (copy and
 /// the visual map read it), and the soft-wrap seam it joins the previous row
-/// with.
+/// with. `lead` is the row-head display chrome's cell width (marker/indent
+/// columns): the text mirrors the display cell-for-cell and copy drops the
+/// lead, so the clipboard keeps prose.
 pub(super) struct ContentRow {
     pub styled: Line<'static>,
     pub text: String,
     pub seam: phi_tui::visual::Seam,
+    pub lead: usize,
 }
 
 impl ContentRow {
@@ -33,7 +38,14 @@ impl ContentRow {
             styled,
             text,
             seam: phi_tui::visual::Seam::Break,
+            lead: 0,
         }
+    }
+
+    /// Mark the row-head chrome's width — copy starts past it.
+    fn with_lead(mut self, lead: usize) -> Self {
+        self.lead = lead;
+        self
     }
 }
 
@@ -93,13 +105,14 @@ pub(super) fn content_rows(
                     out.push(ContentRow::broken(caption, text));
                 }
 
-                // CC-style body: one counts summary row, then number+sign
-                // rows. The block hangs indented under the call row (same
-                // 2 cols as the purpose caption), add/del rows wear
-                // full-bleed dark bands, and the summary speaks only the
-                // sides that exist (`Added 2 lines`, never `removed 0`).
-                // No box chrome — the path rides the invocation and result
-                // rows.
+                // CC-style body: one counts summary row on the ladder (the
+                // `└` connector at col 2, its text at the content column),
+                // then number+sign rows with the sign glued to the code. The
+                // add/del rows wear bands from the block column to the right
+                // edge (CC's block band, not full-bleed), and the summary
+                // speaks only the sides that exist (`Added 2 lines`, never
+                // `removed 0 lines`). No box chrome — the path rides the
+                // invocation and result rows.
                 let add_count = hunks
                     .iter()
                     .flat_map(|h| &h.lines)
@@ -123,7 +136,7 @@ pub(super) fn content_rows(
                         if del_count == 1 { "" } else { "s" }
                     ));
                 }
-                let summary_text = format!("{DIFF_INDENT}{}", counts.join(", "));
+                let summary_text = format!("  └ {}", counts.join(", "));
                 out.push(ContentRow::broken(
                     Line::from(Span::styled(
                         summary_text.clone(),
@@ -144,7 +157,7 @@ pub(super) fn content_rows(
                 let num_w = format!("{max_line}").len();
                 let text_w = ctx
                     .width
-                    .saturating_sub(DIFF_INDENT.len() + num_w + 3)
+                    .saturating_sub(DIFF_INDENT.len() + num_w + 2)
                     .max(8);
 
                 for (hi, hunk) in hunks.iter().enumerate() {
@@ -207,13 +220,28 @@ pub(super) fn content_rows(
                         // gutter leads the first row and indents continuations.
                         let wrapped = phi_tui::wrap::wrap_line_rows(Line::from(spans), text_w);
                         for (wi, (seg, seam)) in wrapped.iter().enumerate() {
+                            // The sign is glued to the code (CC's shape): the
+                            // gap after the marker is the code's own indent
+                            // and nothing else.
                             let gutter = if wi == 0 {
-                                format!("{DIFF_INDENT}{num_str} {sign} ")
+                                format!("{DIFF_INDENT}{num_str} {sign}")
                             } else {
-                                format!("{DIFF_INDENT}{} {sign} ", " ".repeat(num_w))
+                                format!("{DIFF_INDENT}{} {sign}", " ".repeat(num_w))
                             };
                             let display = format!("{gutter}{}", line_plain_text(seg));
-                            let mut styled_spans = vec![Span::styled(gutter, base)];
+                            // The band starts at the block column: the indent
+                            // beside it stays on the terminal background.
+                            let mut styled_spans: Vec<Span> = Vec::new();
+                            if band.is_some() {
+                                styled_spans
+                                    .push(Span::styled(DIFF_INDENT.to_string(), Style::default()));
+                                styled_spans.push(Span::styled(
+                                    gutter[DIFF_INDENT.len()..].to_string(),
+                                    base,
+                                ));
+                            } else {
+                                styled_spans.push(Span::styled(gutter.clone(), base));
+                            }
                             styled_spans.extend(seg.iter().cloned());
                             if let Some(bg) = band {
                                 // Full-bleed band: content and padding both
@@ -236,6 +264,7 @@ pub(super) fn content_rows(
                                 } else {
                                     *seam
                                 },
+                                lead: 0,
                             });
                         }
                     }
@@ -279,7 +308,7 @@ pub(super) fn content_rows(
                                 // ASCII separators only: `·` renders
                                 // double-width in CJK fonts (the width
                                 // guard pins this).
-                                "thinking - {h} ({} line{} / ~{} tok{})",
+                                "  thinking - {h} ({} line{} / ~{} tok{})",
                                 line_count,
                                 if *line_count == 1 { "" } else { "s" },
                                 fmt_k(*char_count as u64 / 3),
@@ -289,7 +318,7 @@ pub(super) fn content_rows(
                             ),
                             None => {
                                 let mut s = format!(
-                                    "thinking - {line_count} line{} - ~{} tokens (est)",
+                                    "  thinking - {line_count} line{} - ~{} tokens (est)",
                                     if *line_count == 1 { "" } else { "s" },
                                     fmt_k(*char_count as u64 / 3)
                                 );
@@ -304,18 +333,23 @@ pub(super) fn content_rows(
                             summary.clone(),
                             style_for(LineKind::Thought, theme),
                         ));
-                        out.push(ContentRow::broken(styled, summary));
+                        out.push(ContentRow::broken(styled, summary).with_lead(2));
                         return out;
                     }
-                    for (wline, seam) in wrap_rows(raw, width) {
+                    let inner = width.saturating_sub(2).max(20);
+                    for (wline, seam) in wrap_rows(raw, inner) {
+                        // Expanded rows replace the summary in place — same
+                        // text column (col 2) it sat on.
+                        let display = format!("  {wline}");
                         let styled = Line::from(Span::styled(
-                            wline.clone(),
+                            display.clone(),
                             style_for(LineKind::Thought, theme),
                         ));
                         out.push(ContentRow {
                             styled,
-                            text: wline,
+                            text: display,
                             seam,
+                            lead: 2,
                         });
                     }
                     return out;
@@ -416,17 +450,38 @@ pub(super) fn content_rows(
         // the pane edge, so the tail of a long answer disappears from the
         // screen. Wrap each markdown row into visual rows (span-level,
         // style-preserving) and map every row back to source line `i`.
+        //
+        // One `Normal` line is one message (`push_markdown`'s contract): its
+        // first visual row wears the white dot in the marker slot, the text
+        // rides the text column (col 2), and every continuation — soft-wrap
+        // or further paragraph — hangs there with no more dots (CC's
+        // one-dots-per-message look).
         let width = ctx.width;
         // The width budget is what keeps a table a table: without it a
         // long cell makes the box wider than the pane and the
         // soft-wrap below shreds the borders.
-        let md_lines = render_markdown_with(&line.text, Some(width), theme.code);
+        let inner = width.saturating_sub(2).max(20);
+        let md_lines = render_markdown_with(&line.text, Some(inner), theme.code);
+        let mut head = true;
         for md_line in md_lines {
-            for (wrapped, seam) in wrap_line_rows(md_line, width) {
+            for (wrapped, seam) in wrap_line_rows(md_line, inner) {
+                let mut prefixed: Vec<Span> = Vec::new();
+                if head {
+                    prefixed.push(Span::styled(
+                        "●".to_string(),
+                        Style::default().fg(theme.strong),
+                    ));
+                    head = false;
+                } else {
+                    prefixed.push(Span::styled("  ".to_string(), Style::default()));
+                }
+                prefixed.extend(wrapped.spans);
+                let styled = Line::from(prefixed);
                 out.push(ContentRow {
-                    text: line_plain_text(&wrapped),
-                    styled: wrapped,
+                    text: line_plain_text(&styled),
+                    styled,
                     seam,
+                    lead: 2,
                 });
             }
         }
@@ -481,6 +536,7 @@ pub(super) fn content_rows(
                     text: line_plain_text(&wrapped),
                     styled: wrapped,
                     seam,
+                    lead: 0,
                 });
             }
         }

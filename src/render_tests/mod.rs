@@ -6,6 +6,7 @@ mod build_accounting;
 mod capture_backend;
 mod choice_popup;
 mod cjk_width;
+mod column_model;
 mod common;
 mod cr_paste;
 mod cursor;

@@ -332,10 +332,25 @@ fn draw_with_selection_and_context_menu_does_not_panic() {
         });
     }
     app.output_area = Some((0, 0, 80, 20));
-    app.handle_mouse(MouseEventKind::Down(MouseButton::Left), 0, 2, 80, 24);
-    // Drag past the row's text end so the head row is selected whole.
-    app.handle_mouse(MouseEventKind::Drag(MouseButton::Left), 7, 5, 80, 24);
-    app.handle_mouse(MouseEventKind::Down(MouseButton::Right), 10, 5, 80, 24);
+    // First draw builds the visual map — the production shape: input lands on
+    // painted rows whose text mirrors the display (column model). A press
+    // before any draw would hit-test the raw fallback rows instead.
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    let start = app.painted_window.as_ref().map(|w| w.start).unwrap_or(0);
+    let pos = |needle: &str| -> usize {
+        app.visual_map
+            .texts()
+            .iter()
+            .position(|t| t.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} missing from map"))
+    };
+    let y2 = pos("line 2").saturating_sub(start) as u16;
+    let y5 = pos("line 5").saturating_sub(start) as u16;
+    app.handle_mouse(MouseEventKind::Down(MouseButton::Left), 0, y2, 80, 24);
+    // Drag past the row's text end (past its display chrome + text) so the
+    // head row is selected whole.
+    app.handle_mouse(MouseEventKind::Drag(MouseButton::Left), 12, y5, 80, 24);
+    app.handle_mouse(MouseEventKind::Down(MouseButton::Right), 10, y5, 80, 24);
     terminal.draw(|f| draw(f, &mut app)).unwrap();
     // The selection text round-trips even after rendering.
     assert_eq!(app.selection_text(), "line 2\nline 3\nline 4\nline 5");
@@ -494,21 +509,21 @@ fn snapshot_shows_diff_block() {
 
     let text = snapshot_text(&mut app, 100, 40);
     assert!(
-        text.contains("  Added 1 line, removed 1 line"),
-        "summary row missing or un-indented:\n{text}"
+        text.contains("  └ Added 1 line, removed 1 line"),
+        "summary row missing, un-indented or off the ladder:\n{text}"
     );
     assert!(!text.contains("┌─"), "box chrome retired:\n{text}");
     assert!(!text.contains("@@"), "hunk headers retired:\n{text}");
     assert!(
-        text.contains("  2 -     println!(\"hello\");"),
-        "del row missing or un-indented:\n{text}"
+        text.contains("    2 -    println!(\"hello\");"),
+        "del row missing or the sign is not glued to the code:\n{text}"
     );
     assert!(
-        text.contains("  2 +     println!(\"world\");"),
-        "add row missing or un-indented:\n{text}"
+        text.contains("    2 +    println!(\"world\");"),
+        "add row missing or the sign is not glued to the code:\n{text}"
     );
     assert!(
-        text.contains("  1   fn main() {"),
+        text.contains("    1  fn main() {"),
         "context row missing or un-indented:\n{text}"
     );
 }
@@ -533,8 +548,62 @@ fn diff_summary_omits_the_zero_side() {
     }));
 
     let text = snapshot_text(&mut app, 100, 40);
-    assert!(text.contains("  Added 2 lines"), "adds counted:\n{text}");
+    assert!(text.contains("  └ Added 2 lines"), "adds counted:\n{text}");
     assert!(!text.contains("removed"), "zero side omitted:\n{text}");
+}
+
+/// protects: the add/del band starts at the block column (the ladder's
+/// content column), not full-bleed — the 4 indent cells beside it stay on
+/// the terminal background (CC's block band). fails_when: the band runs back
+/// to col 0, or the indent cells wear it.
+#[test]
+fn diff_band_starts_at_the_block_column() {
+    let backend = TestBackend::new(100, 14);
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new();
+    let args = serde_json::json!({
+        "path": "src/main.rs",
+        "mode": "replace",
+        "old_string": "fn main() {\n    println!(\"hello\");\n}",
+        "new_string": "fn main() {\n    println!(\"world\");\n}",
+    });
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "Edit".to_string(),
+        args_json: args.to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    let buf = terminal.backend().buffer();
+    let width = buf.area.width as usize;
+    let mut add_y = None;
+    for y in 0..buf.area.height as usize {
+        let mut row = String::new();
+        for x in 0..width {
+            row.push_str(buf.content()[y * width + x].symbol());
+        }
+        if row.contains("world") {
+            add_y = Some(y);
+        }
+    }
+    let y = add_y.expect("add row on screen");
+    let band = Some(ratatui::style::Color::Rgb(0x23, 0x4d, 0x23));
+    assert_ne!(
+        buf.content()[y * width + 3].style().bg,
+        band,
+        "indent cells must not wear the band"
+    );
+    assert_eq!(
+        buf.content()[y * width + 4].style().bg,
+        band,
+        "band must start at the block column"
+    );
+    assert_eq!(
+        buf.content()[y * width + width - 1].style().bg,
+        band,
+        "band must run to the right edge"
+    );
 }
 
 /// protects: two change regions inside one call get an elision row between
@@ -560,7 +629,7 @@ fn hunk_gap_wears_an_elision_row() {
 
     let text = snapshot_text(&mut app, 100, 40);
     assert!(
-        text.contains("\n  ...\n"),
+        text.contains("\n    ...\n"),
         "an elision row separates the hunks:\n{text}"
     );
 }
@@ -602,10 +671,10 @@ fn context_rows_show_the_new_file_number() {
     let text = snapshot_text(&mut app, 100, 40);
     // Context row "d" is old 4 / new 5 — the column follows the new file.
     assert!(
-        text.contains("  5   d"),
+        text.contains("    5  d"),
         "context shows the new number:\n{text}"
     );
-    assert!(!text.contains("  4   d"), "and never the old one:\n{text}");
+    assert!(!text.contains("    4  d"), "and never the old one:\n{text}");
 }
 
 /// protects: syntax tokens tint diff rows — category colors over the band

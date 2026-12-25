@@ -77,7 +77,7 @@ fn push_line_rows(
     let rows = state.cache.rows_at(i).expect("rows just filled");
     for row in rows.iter() {
         if row.mapped {
-            visual_map.push_seamed(i, row.text.clone(), row.seam);
+            visual_map.push_seamed(i, row.text.clone(), row.seam, row.lead);
         } else {
             visual_map.push_unselectable(row.text.clone());
         }
@@ -252,6 +252,7 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                     text: anchor,
                     seam: phi_tui::visual::Seam::Break,
                     mapped: false,
+                    lead: 0,
                 });
             }
             rebuild_head(&mut app.visual_map, state, transcript, &ctx, held_row);
@@ -363,14 +364,30 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
         // Same wrap contract as the committed markdown path: the live tail is
         // uncommitted prose, and clipping it hides the end of an in-flight
         // answer until it commits. Rows carry their wrap seams so a drag that
-        // copies mid-stream rejoins what the wrap split (what you see).
+        // copies mid-stream rejoins what the wrap split (what you see). The
+        // column model rides along — the block-head dot and the text column
+        // indent — so committing the message does not shift the rows.
         let width = app.transcript.wrap_width();
-        let md_lines = render_markdown_with(raw, Some(width), app.theme().code);
+        let inner = width.saturating_sub(2).max(20);
+        let md_lines = render_markdown_with(raw, Some(inner), app.theme().code);
+        let mut head = true;
         for md_line in md_lines {
-            for (wrapped, seam) in wrap_line_rows(md_line, width) {
+            for (wrapped, seam) in wrap_line_rows(md_line, inner) {
+                let mut prefixed: Vec<Span> = Vec::new();
+                if head {
+                    prefixed.push(Span::styled(
+                        "●".to_string(),
+                        Style::default().fg(theme.strong),
+                    ));
+                    head = false;
+                } else {
+                    prefixed.push(Span::styled("  ".to_string(), Style::default()));
+                }
+                prefixed.extend(wrapped.spans);
+                let styled = Line::from(prefixed);
                 app.visual_map
-                    .push_unselectable_seamed(line_plain_text(&wrapped), seam);
-                tail_lines.push(wrapped);
+                    .push_unselectable_seamed(line_plain_text(&styled), seam, 2);
+                tail_lines.push(styled);
             }
         }
     }
@@ -397,17 +414,24 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                 // Re-wrap just that row so the prefix cannot overflow the pane.
                 if n == 0 && !agent_prefix.is_empty() {
                     for (wrapped, seam) in wrap_line_rows(
-                        Line::from(Span::styled(format!("{agent_prefix}{row}"), base)),
+                        Line::from(Span::styled(format!("  {agent_prefix}{row}"), base)),
                         app.transcript.wrap_width(),
                     ) {
                         app.visual_map
-                            .push_unselectable_seamed(line_plain_text(&wrapped), seam);
+                            .push_unselectable_seamed(line_plain_text(&wrapped), seam, 2);
                         tail_lines.push(wrapped);
                     }
                     continue;
                 }
-                app.visual_map.push_unselectable(row.clone());
-                tail_lines.push(Line::from(Span::styled(row.clone(), base)));
+                // The text column indent (col 2) — same slot the committed
+                // expanded thought sits on, so the handoff does not shift.
+                let display = format!("  {row}");
+                app.visual_map.push_unselectable_seamed(
+                    display.clone(),
+                    phi_tui::visual::Seam::Break,
+                    2,
+                );
+                tail_lines.push(Line::from(Span::styled(display, base)));
             }
         }
         None
@@ -464,7 +488,10 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
         Some(Rect {
             x: area.x,
             y: area.y + (panel_flow_start - window.start) as u16,
-            width: area.width,
+            // The box shares the tool rows' width budget (the meta row
+            // ceiling) so it ends at the same right edge they do — the Shell
+            // rows' width logic, auto-adapting to the window.
+            width: meta_row_width(app).min(area.width as usize) as u16,
             height: THINKING_PANEL_H,
         })
     } else {

@@ -172,6 +172,7 @@ fn a_cache_shift_under_the_map_heals_before_the_next_copy() {
             text: "short".to_string(),
             seam: Seam::Break,
             mapped: true,
+            lead: 0,
         }],
     );
 

@@ -73,6 +73,32 @@ fn thinking_panel_hidden_on_short_terminal() {
     assert!(!text.contains("thinking -"), "panel should hide:\n{text}");
 }
 
+/// protects: the thinking panel shares the tool rows' width budget — the
+/// meta row ceiling — so the box ends where the Shell rows end instead of
+/// running past them to the raw pane edge. fails_when: the box overshoots
+/// the rows on a wide terminal (the meta ceiling is 180 cols).
+#[test]
+fn thinking_panel_box_shares_the_tool_row_budget() {
+    for (width, want) in [(80u16, 80u16), (200, 180)] {
+        let mut app = App::new();
+        app.handle_event(TuiEvent::Runtime(RuntimeEvent::ThoughtDelta {
+            session_id: SessionId::new(1),
+            text: "analyze ".repeat(40),
+            agent_id: None,
+            trace_id: None,
+        }));
+        let text = snapshot_text(&mut app, width, 24);
+        let top = text
+            .lines()
+            .find(|r| r.starts_with('╭'))
+            .unwrap_or_else(|| panic!("panel top border missing at {width}:\n{text}"));
+        assert!(
+            top.chars().count() == want as usize && top.ends_with('╮'),
+            "box must end at the tool-row budget ({want}) at pane {width}:\n{text}"
+        );
+    }
+}
+
 #[test]
 fn thinking_panel_follows_focused_child() {
     let mut app = App::new();
@@ -420,7 +446,9 @@ fn expanded_thought_rewraps_at_current_width() {
     app.show_thoughts = true;
     let text = snapshot_text(&mut app, 80, 24);
     assert!(
-        text.contains(&"x".repeat(80)),
+        // The content column reserves the 2-col indent (column model), so a
+        // hard wrap lands at width-2 per row.
+        text.contains(&"x".repeat(78)),
         "long line must hard-wrap:\n{text}"
     );
     assert!(

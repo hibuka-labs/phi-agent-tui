@@ -20,6 +20,9 @@ pub(crate) struct CachedRow {
     /// `true` → the map row points at its output line (selectable);
     /// `false` → chrome (block spacer), unselectable.
     pub mapped: bool,
+    /// Row-head display chrome cells — copy drops them (see
+    /// [`phi_tui::visual::VisualMap::lead_at`]).
+    pub lead: usize,
 }
 
 impl CachedRow {
@@ -29,6 +32,7 @@ impl CachedRow {
             text: String::new(),
             seam: phi_tui::visual::Seam::Break,
             mapped: false,
+            lead: 0,
         }
     }
 
@@ -38,6 +42,7 @@ impl CachedRow {
             text: row.text,
             seam: row.seam,
             mapped: true,
+            lead: row.lead,
         }
     }
 }
@@ -81,6 +86,7 @@ pub(super) fn line_rows(
             text: hint,
             seam: phi_tui::visual::Seam::Break,
             mapped: true,
+            lead: 0,
         }];
     }
     let mut out: Vec<CachedRow> = Vec::new();

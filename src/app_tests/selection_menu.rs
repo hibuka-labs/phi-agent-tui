@@ -183,9 +183,9 @@ fn triple_click_selects_the_wrapped_block() {
     });
     // Post-render state: one logical line wrapped into two visual rows.
     app.visual_map
-        .push_seamed(0, "hello wo".to_string(), Seam::Break);
+        .push_seamed(0, "hello wo".to_string(), Seam::Break, 0);
     app.visual_map
-        .push_seamed(0, "rld tail".to_string(), Seam::Glue);
+        .push_seamed(0, "rld tail".to_string(), Seam::Glue, 0);
     app.visual_map.push_mapped(1, "second".to_string());
     app.viewport.set_visible(3, 10);
     app.output_area = Some((0, 0, 100, 10));
@@ -289,11 +289,11 @@ fn selection_text_rejoins_soft_wrap_seams() {
         process: false,
     });
     app.visual_map
-        .push_seamed(0, "hello".to_string(), Seam::Break);
+        .push_seamed(0, "hello".to_string(), Seam::Break, 0);
     app.visual_map
-        .push_seamed(0, "world".to_string(), Seam::Space);
+        .push_seamed(0, "world".to_string(), Seam::Space, 0);
     app.visual_map
-        .push_seamed(0, "wide".to_string(), Seam::Glue);
+        .push_seamed(0, "wide".to_string(), Seam::Glue, 0);
     app.viewport.set_visible(3, 10);
     app.output_area = Some((0, 0, 100, 10));
     app.handle_mouse(MouseEventKind::Down(MouseButton::Left), 0, 0, 100, 10);
