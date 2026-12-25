@@ -18,6 +18,8 @@ phi-agent = { version = "0.26.2", features = ["skill", "multi-agent", "shell"] }
 # selection / picker / completer / markdown / diff) — pure widgets, no agent
 # semantics (phi-tui's own charter).
 phi-tui = { version = "0.8.0" }
+# Syntax highlighting (tree-sitter grammars → token spans) for diff rows.
+code-intel = { version = "0.3.1" }
 # Background shell task registry (the quit path shuts it down) + tail reader.
 phi-kernel-tools = { version = "0.17.3", features = ["shell"] }
 # Per-turn token usage telemetry + session metrics (observability = mechanism).
