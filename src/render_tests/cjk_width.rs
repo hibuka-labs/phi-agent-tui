@@ -19,6 +19,12 @@ const CJK_WIDTH_UNSAFE: &[char] = &[
     '▸',
 ];
 
+/// Members of the unsafe class that the chrome may still render: their width
+/// is BUDGETED (counted 2 via `phi_tui::width`), so a row packed under that
+/// count fits on either font. 2026-12-25: the tool-row state dot `●` (solid)
+/// is the standing member — it replaces the ASCII `o`.
+const BUDGETED_CHROME_GLYPHS: &[char] = &['●'];
+
 #[test]
 fn rendered_chrome_stays_cjk_width_safe() {
     let mut app = App::new();
@@ -73,7 +79,7 @@ fn rendered_chrome_stays_cjk_width_safe() {
     let all = text + &status_texts.join("\n");
     let offenders: Vec<char> = all
         .chars()
-        .filter(|c| CJK_WIDTH_UNSAFE.contains(c))
+        .filter(|c| CJK_WIDTH_UNSAFE.contains(c) && !BUDGETED_CHROME_GLYPHS.contains(c))
         .collect();
     assert!(
         offenders.is_empty(),
@@ -139,7 +145,7 @@ fn chrome_sources_stay_cjk_width_safe() {
             let code = line.split_once("//").map_or(line, |(code, _)| code);
             let offenders: Vec<char> = code
                 .chars()
-                .filter(|c| CJK_WIDTH_UNSAFE.contains(c))
+                .filter(|c| CJK_WIDTH_UNSAFE.contains(c) && !BUDGETED_CHROME_GLYPHS.contains(c))
                 .collect();
             assert!(
                 offenders.is_empty(),

@@ -239,9 +239,19 @@ pub(super) fn tool_invocation_line(
     let (args_rest, purpose) = split_purpose_tail(args);
     let lone_purpose = args_rest.is_none();
     let args_text = args_rest.unwrap_or(args);
+    let glyph = match state {
+        ToolState::Running => spinner,
+        // Solid state dot — `●` is width-BUDGETED (counts 2, see
+        // phi_tui::width) so a CJK font cannot shove the row into a wrap.
+        ToolState::Done => "●",
+        ToolState::Queued => "●",
+        ToolState::Failed | ToolState::Denied => "x",
+    };
     let args = match max_cols {
         Some(budget) => {
-            let used = 2 + who.chars().count() + 2; // glyph + space + name + gap
+            // glyph + space + name + gap — the glyph is budgeted, not assumed
+            // one column (`●` pays 2 so CJK fonts fit either way).
+            let used = phi_tui::width::str_width(glyph) + 1 + who.chars().count() + 2;
             let avail = budget.saturating_sub(used).max(12);
             if lone_purpose {
                 // An intent phrase is head-kept — a middle cut would leave
@@ -253,12 +263,6 @@ pub(super) fn tool_invocation_line(
             }
         }
         None => args_text.to_string(),
-    };
-    let glyph = match state {
-        ToolState::Running => spinner,
-        ToolState::Done => "o",
-        ToolState::Queued => "o",
-        ToolState::Failed | ToolState::Denied => "x",
     };
     let mut spans = vec![
         Span::styled(glyph.to_string(), tool_state_style(state, theme)),

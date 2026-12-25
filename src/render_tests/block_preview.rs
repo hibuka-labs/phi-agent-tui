@@ -207,7 +207,7 @@ fn tool_state_glyph_reflects_call_state() {
         .find(|r| r.contains("search_files"))
         .unwrap_or_else(|| panic!("tool row missing:\n{text}"));
     assert!(
-        row.trim_start().starts_with('o'),
+        row.trim_start().starts_with('●'),
         "done glyph missing: {row:?}"
     );
 
