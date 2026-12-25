@@ -47,9 +47,10 @@ use crate::app::{
 
 use crate::task_layout::{self, RowTint, format_time};
 
-// The render tests measure rows in *ratatui's* cell metric (strict
-// unicode-width) — the thing the buffer grid actually does — while layout
-// budgets use `phi_tui::width` (conservative). Both intentionally live here.
+// Render-test measurements stay in *ratatui's* strict `unicode-width` when a
+// test walks raw buffer symbols; assertions about layout use `phi_tui::width`.
+// The content paint is policy-width (`phi_tui::paint`) — budgeted rows land in
+// budgeted columns; the two metrics meet at that module's contract.
 #[cfg(test)]
 use unicode_width::UnicodeWidthStr;
 

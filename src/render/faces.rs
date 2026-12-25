@@ -191,7 +191,10 @@ pub(super) fn render_frame_face(f: &mut Frame, app: &mut App, area: Rect) {
         .skip(off)
         .map(|v| task_row_line(v, name_w, Some(files_w), gap, act_w, &theme))
         .collect();
-    f.render_widget(Paragraph::new(lines), inner);
+    // Policy-width paint: the columns above are budgeted in `phi_tui::width`
+    // and must land there — strict painting slid the row's right columns left
+    // of their budget after each ambiguous glyph (the `●` state dot).
+    phi_tui::paint::paint_lines(f.buffer_mut(), inner, &lines);
 }
 
 /// Inspection view for a focused background task row: the task's live output

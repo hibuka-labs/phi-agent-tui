@@ -148,7 +148,7 @@ pub(super) fn render_queued_strip(f: &mut Frame, app: &App, area: Rect, rows: &[
         .iter()
         .map(|row| Line::from(Span::styled(row.clone(), Style::default().fg(theme.hint))))
         .collect();
-    f.render_widget(Paragraph::new(lines), area);
+    phi_tui::paint::paint_lines(f.buffer_mut(), area, &lines);
 }
 
 /// Pasted-screenshot chips (one row per pending image, above the composer).
@@ -160,7 +160,7 @@ pub(super) fn render_image_chips(f: &mut Frame, app: &App, area: Rect, rows: &[S
         .iter()
         .map(|row| Line::from(Span::styled(row.clone(), Style::default().fg(theme.hint))))
         .collect();
-    f.render_widget(Paragraph::new(lines), area);
+    phi_tui::paint::paint_lines(f.buffer_mut(), area, &lines);
 }
 
 /// Render the composer band and return where the REAL terminal cursor was
@@ -255,7 +255,19 @@ pub(super) fn render_composer(
         .borders(Borders::TOP | Borders::BOTTOM)
         .border_type(BorderType::Plain)
         .border_style(Style::default().fg(app.theme().faint));
-    f.render_widget(Paragraph::new(items).block(block).scroll((scroll, 0)), area);
+    f.render_widget(block, area);
+    // Policy-width paint (not `Paragraph`): `caret_col` above is counted in
+    // `phi_tui::width` columns, so the text must land in those columns —
+    // strict painting parked the caret columns right of the glyphs whenever
+    // the row held an ambiguous glyph (the input-box garble class).
+    let inner = Rect {
+        x: area.x,
+        y: area.y + 1,
+        width: area.width,
+        height: inner_height.min(area.height.saturating_sub(2) as usize) as u16,
+    };
+    let visible: Vec<Line> = items.into_iter().skip(scroll as usize).collect();
+    phi_tui::paint::paint_lines(f.buffer_mut(), inner, &visible);
 
     // Park the REAL terminal cursor on the input caret. A REVERSED stand-in
     // draws the caret but leaves the hardware cursor wherever the last diff

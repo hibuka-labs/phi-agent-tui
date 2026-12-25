@@ -638,7 +638,11 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
 
     // No border/title — the transcript flows freely (Claude Code style); the
     // composer's own box is the visual boundary between output and input.
-    f.render_widget(Paragraph::new(visible), area);
+    // Policy-width paint (not `Paragraph`): rows are laid out in
+    // `phi_tui::width` columns and must land in those columns — strict
+    // `unicode-width` painting slid every ambiguous glyph's row sideways
+    // (table borders zigzagged, session 20261225_83f75a6f).
+    phi_tui::paint::paint_lines(f.buffer_mut(), area, &visible);
 
     if let (Some(rect), Some(state)) = (panel_rect, &panel) {
         f.render_widget(Clear, rect);

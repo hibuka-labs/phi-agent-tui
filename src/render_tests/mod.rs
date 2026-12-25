@@ -25,6 +25,7 @@ mod selection_paint;
 mod snapshot_state;
 mod status_bar;
 mod stream_commit_seam;
+mod table_align;
 mod thinking_hold;
 mod thinking_panel;
 mod user_fold;
