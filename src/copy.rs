@@ -113,6 +113,9 @@ pub struct CopyTable {
     pub brand_fallback: CopyPair,
     /// Hint right behind the approval-mode badge in the status bar.
     pub mode_cycle_hint: String,
+    /// Interrupt hint appended to the mode badge row while a turn runs —
+    /// never shown at idle (a key that does nothing is a false hint).
+    pub interrupt_hint: String,
     /// Discoverability hint appended to a folded thought summary.
     pub thought_expand_hint: String,
     /// Where the rest of a truncated tool result lives, appended to the
@@ -151,6 +154,7 @@ impl std::fmt::Debug for CopyTable {
         f.debug_struct("CopyTable")
             .field("brand_fallback", &"<formatter>")
             .field("mode_cycle_hint", &self.mode_cycle_hint)
+            .field("interrupt_hint", &self.interrupt_hint)
             .field("thought_expand_hint", &self.thought_expand_hint)
             .field("result_expand_hint", &self.result_expand_hint)
             .field("scroll_hint", &"<formatter>")
@@ -178,6 +182,7 @@ impl Default for CopyTable {
                 format!("{name} v{version} - Forged with intent. Shipped with care.")
             }),
             mode_cycle_hint: "(shift+tab to cycle)".to_string(),
+            interrupt_hint: "esc to interrupt".to_string(),
             thought_expand_hint: " (Ctrl+O expand)".to_string(),
             result_expand_hint: " (Ctrl+E: all rows)".to_string(),
             scroll_hint: Arc::new(|start, total| {

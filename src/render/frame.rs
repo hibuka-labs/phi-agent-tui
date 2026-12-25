@@ -102,7 +102,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // reports; a mismatch is the grid drifting under the diff renderer.
     let caret = render_composer(f, app, composer_area);
     app.last_caret = caret;
-    render_status(f, app, chunks[idx + 1]);
+    render_status(f, app, chrome_inset(chunks[idx + 1]));
 
     if app.has_pending_approval() {
         render_approval_popup(f, app);
@@ -121,6 +121,19 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     if app.slash().is_some() {
         render_slash_popup(f, app, composer_area);
+    }
+}
+
+/// The mode row's breathing room: the badge lamp sits two cells in, while the
+/// transcript, process line and composer stay flush left (content width is
+/// the point there). The composer's rules stay full-bleed either way.
+const CHROME_INSET: u16 = 2;
+
+pub(super) fn chrome_inset(area: Rect) -> Rect {
+    Rect {
+        x: area.x.saturating_add(CHROME_INSET),
+        width: area.width.saturating_sub(CHROME_INSET),
+        ..area
     }
 }
 
@@ -350,6 +363,11 @@ pub(super) fn render_status(f: &mut Frame, app: &App, area: Rect) {
         crate::approval::RuntimeApprovalMode::Deny => Style::default().fg(Color::Red),
     };
     let mut spans = vec![
+        // The `>>` anchor wears the badge's light so the row reads as one
+        // indicator lamp. ASCII `>>`, never a glyph — the CJK chrome guard
+        // (`chrome_sources_stay_cjk_width_safe`) owns that rule.
+        Span::styled(">>", badge_style),
+        Span::raw(" "),
         // T14: the badge words are product copy (ApprovalCopy::mode_badge);
         // the severity color above stays shell mechanism.
         Span::styled((app.copy.approval.mode_badge)(&mode), badge_style),
@@ -359,6 +377,15 @@ pub(super) fn render_status(f: &mut Frame, app: &App, area: Rect) {
             Style::default().fg(theme.hint),
         ),
     ];
+    // The interrupt hint is honest only while a turn runs — at idle a key
+    // that does nothing is a false hint, so the row ends at the cycle hint.
+    if matches!(app.status, crate::app::AgentStatus::Running { .. }) {
+        spans.push(Span::raw(" - "));
+        spans.push(Span::styled(
+            app.copy.interrupt_hint.as_str(),
+            Style::default().fg(theme.hint),
+        ));
+    }
     // Task badge (nav-ring design §3): the count wears the green slot, an
     // unacked failure adds its red count (ASCII wording — `✗` is CJK-width
     // unsafe, see render_tests/cjk_width.rs), and the badge teaches ↓ — the

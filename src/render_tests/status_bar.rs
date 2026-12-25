@@ -137,7 +137,7 @@ fn status_bar_shows_mode_with_switch_hint() {
     let bar = snap.lines().last().unwrap_or_default();
     // The badge teaches its toggle where it lives (Claude Code style).
     assert_eq!(
-        bar, "auto mode on (shift+tab to cycle)",
+        bar, "  >> auto mode on (shift+tab to cycle)",
         "mode block alone on the bottom bar, no key-hint string:\n{snap}"
     );
 }
@@ -163,10 +163,12 @@ fn status_bar_right_slot_prefers_upgrade_hint() {
     let mut app = App::new();
     app.push_system("hello");
     app.upgrade_hint = Some("⬆ phimint 0.9.9 available - run: brew upgrade".to_string());
-    let snap = snapshot_text(&mut app, 80, 24);
+    // 96 wide: the mode block grew its `>>` anchor, and at 80 the hint's tail
+    // (the command to run) lands past the elide budget — the tail is the point.
+    let snap = snapshot_text(&mut app, 96, 24);
     let bar = snap.lines().last().unwrap_or_default();
     assert!(
-        bar.starts_with("auto mode on (shift+tab to cycle)") && bar.ends_with("brew upgrade"),
+        bar.starts_with("  >> auto mode on (shift+tab to cycle)") && bar.ends_with("brew upgrade"),
         "upgrade hint must sit in the right slot:\n{snap}"
     );
 }
@@ -201,7 +203,7 @@ fn status_bar_right_slot_shows_scroll_position_off_bottom() {
     let snap = snapshot_text(&mut app, 80, 20);
     let bar = snap.lines().last().unwrap_or_default();
     assert_eq!(
-        bar, "auto mode on (shift+tab to cycle)",
+        bar, "  >> auto mode on (shift+tab to cycle)",
         "quiet right slot while following the bottom:\n{snap}"
     );
 
@@ -217,7 +219,7 @@ fn status_bar_right_slot_shows_scroll_position_off_bottom() {
     let snap = snapshot_text(&mut app, 80, 20);
     let bar = snap.lines().last().unwrap_or_default();
     assert_eq!(
-        bar, "auto mode on (shift+tab to cycle)",
+        bar, "  >> auto mode on (shift+tab to cycle)",
         "back at the bottom the slot goes quiet again:\n{snap}"
     );
 }
@@ -230,10 +232,10 @@ fn status_bar_elides_long_right_notices() {
         "⬆ phimint 9.9.9 available - run: {}",
         "x".repeat(200)
     ));
-    let snap = snapshot_text(&mut app, 40, 24);
+    let snap = snapshot_text(&mut app, 50, 24);
     let bar = snap.lines().last().unwrap_or_default();
     assert!(
-        bar.starts_with("auto mode on (shift+tab to cycle)"),
+        bar.starts_with("  >> auto mode on (shift+tab to cycle)"),
         "mode block keeps its columns:\n{snap}"
     );
     assert!(
@@ -243,5 +245,50 @@ fn status_bar_elides_long_right_notices() {
     assert!(
         !bar.contains("xxxxxxxxxx"),
         "the elision must cut the overflow away:\n{snap}"
+    );
+}
+
+// ── Mode row (chevron anchor, content column, interrupt hint) ───────────
+
+#[test]
+fn mode_row_wears_the_chevron_anchor_on_the_content_column() {
+    let mut app = App::new();
+    app.push_system("hello");
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(
+        bar.starts_with("  >> auto mode on"),
+        "the anchor lights the 2-col content column:\n{snap}"
+    );
+}
+
+#[test]
+fn interrupt_hint_rides_only_while_a_turn_runs() {
+    // Idle: the row ends at the cycle hint — a key that does nothing is a
+    // false hint, so it never shows.
+    let mut app = App::new();
+    app.push_system("hello");
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(
+        bar.contains("auto mode on (shift+tab to cycle)"),
+        "the cycle hint is standing:\n{snap}"
+    );
+    assert!(
+        !bar.contains("esc to interrupt"),
+        "idle carries no interrupt hint:\n{snap}"
+    );
+
+    // Running: the hint lands behind the cycle hint.
+    let mut app = App::new();
+    app.push_system("hello");
+    app.status = AgentStatus::Running {
+        phase: Phase::Thinking,
+    };
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(
+        bar.contains("(shift+tab to cycle) - esc to interrupt"),
+        "running teaches the interrupt key:\n{snap}"
     );
 }
