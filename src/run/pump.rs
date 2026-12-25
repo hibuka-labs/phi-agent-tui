@@ -541,7 +541,8 @@ pub(super) async fn pump(
         }
     }
 
-    // Screen-integrity forensics (opt-in, 1 Hz, idle only): the renderer
+    // Screen-integrity forensics (always on, 1 Hz settled / 2 s busy): the
+    // renderer
     // diffs, so a static band (the composer) that the terminal displaced — an
     // autowrap, a scroll, a terminal-side redraw the app never sees — is never
     // repainted; only Ctrl+L's `terminal.clear()` brings it back
@@ -561,12 +562,7 @@ pub(super) async fn pump(
         && let Some(expected) = app.last_caret
     {
         probe.take_due();
-        probe.note_park(expected);
-        let result = crate::screen_probe::classify_with_history(
-            expected,
-            crate::screen_probe::query_position(),
-            &probe.recent(),
-        );
+        let result = probe.classify_next(expected, crate::screen_probe::query_position());
         if result.is_band_shift() {
             // Forensics: what the composer holds at the moment the grid is
             // seen to have moved — the content witness beside the position.
@@ -580,6 +576,68 @@ pub(super) async fn pump(
         } else {
             tracing::debug!("{}", crate::screen_probe::format_result(result));
         }
+        if probe.samples().is_multiple_of(60) {
+            tracing::info!(
+                samples = probe.samples(),
+                window = "settled",
+                "screen-probe: alive"
+            );
+        }
+    } else if probe.due_busy()
+        && let Some(expected) = app.last_caret
+    {
+        // Busy-window sampling (always on, no switch): the garble strikes
+        // while the stream streams and the IME composes — exactly the window
+        // the settle gate keeps the verdict out of. Sample anyway and tag the
+        // window; poison-draining keeps the answers honest (2026-12-20).
+        probe.take_busy();
+        let result = probe.classify_next(expected, crate::screen_probe::query_position());
+        if result.is_band_shift() {
+            let draft = app.composer.text();
+            tracing::warn!(
+                window = "busy",
+                composer = %draft.chars().take(120).collect::<String>().escape_debug(),
+                composer_ctrl = crate::render::ctrl_count(&draft),
+                "{}",
+                crate::screen_probe::format_result(result)
+            );
+        } else {
+            tracing::debug!(
+                window = "busy",
+                "{}",
+                crate::screen_probe::format_result(result)
+            );
+        }
+        if probe.samples().is_multiple_of(60) {
+            tracing::info!(
+                samples = probe.samples(),
+                window = "busy",
+                "screen-probe: alive"
+            );
+        }
+    }
+
+    // Width calibration (always on, no switch — once per boot): measure
+    // what the font ACTUALLY draws for the suspect glyph classes and
+    // compare with the width policy; a disagreement is a row-wrap
+    // precondition no buffer-side audit can see (spec-screen-integrity.md).
+    // Runs at the first quiet moment; the scratch run dirties the bottom
+    // row, so repaint after.
+    if !*dirty
+        && crossterm_count == 0
+        && crate::width_calib::boot_once(
+            last_size.1,
+            &mut |s: &str| {
+                use std::io::Write as _;
+                let mut out = std::io::stdout();
+                let _ = out.write_all(s.as_bytes());
+                let _ = out.flush();
+            },
+            &mut crate::screen_probe::query_position,
+        )
+    {
+        terminal.clear()?;
+        *dirty = true;
     }
 
     // Opportunistic tips refresh (see TIPS_RECHECK): a session that

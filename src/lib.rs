@@ -34,6 +34,7 @@ mod contained_panic;
 pub mod copy;
 pub mod display;
 pub mod exit_dump;
+pub mod forensics;
 pub mod frame_log;
 pub mod handlers;
 mod input_history;
@@ -55,6 +56,7 @@ pub mod term_guard;
 pub mod theme;
 mod thinking_hold;
 pub mod tips;
+pub mod width_calib;
 
 pub use app::PendingImage;
 pub use approval::{ApprovalItem, ApprovalModeSwitch, RuntimeApprovalMode};

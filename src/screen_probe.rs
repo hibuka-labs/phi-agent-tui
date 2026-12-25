@@ -113,6 +113,16 @@ pub struct ScreenProbeState {
     /// produces **no** key events — so "no events this batch" is not settle.
     last_input: Option<Instant>,
     recent: VecDeque<Position>,
+    /// A query that timed out still gets answered — later. That late
+    /// `CursorPosition` is the poison of the next query (the 2026-12-20
+    /// two-beat lag). `true` means the terminal still owes the previous
+    /// query's answer, so the next one that arrives is drained, not believed.
+    poisoned: bool,
+    /// Last busy-window sample. `None` = never sampled, so the first busy
+    /// sample is due at once.
+    last_busy: Option<Instant>,
+    /// Odometer of classified samples — the liveness heartbeat reads it.
+    samples: u64,
 }
 
 impl ScreenProbeState {
@@ -125,8 +135,67 @@ impl ScreenProbeState {
             // long-idle window is still watched.
             last_input: None,
             recent: VecDeque::new(),
+            poisoned: false,
+            last_busy: None,
+            samples: 0,
         }
     }
+
+    /// The last query timed out; the terminal still owes its answer.
+    pub fn note_timeout(&mut self) {
+        self.poisoned = true;
+    }
+
+    /// Classify one answer, folding in poison-draining and the park history.
+    /// A drained (poisoned) answer is [`CursorIntegrity::StaleAnswer`] by
+    /// construction — it belongs to the timed-out query, never to this one.
+    /// A timeout (`Err`) here poisons the next arrival by itself, so callers
+    /// can pass `query_position()` straight in.
+    pub fn classify_next(
+        &mut self,
+        expected: Position,
+        reported: io::Result<Position>,
+    ) -> CursorIntegrity {
+        self.note_park(expected);
+        self.samples += 1;
+        if self.poisoned {
+            self.poisoned = false;
+            return match reported {
+                Ok(p) => CursorIntegrity::StaleAnswer { reported: p },
+                Err(_) => CursorIntegrity::NoAnswer,
+            };
+        }
+        match reported {
+            Err(_) => {
+                self.poisoned = true;
+                CursorIntegrity::NoAnswer
+            }
+            ok => classify_with_history(expected, ok, &self.recent()),
+        }
+    }
+
+    /// Samples taken since boot — the heartbeat's odometer.
+    pub fn samples(&self) -> u64 {
+        self.samples
+    }
+
+    /// Busy-window sampling cadence (streaming/typing — the disease window
+    /// the settle gate blinds the WARN verdict to). At most once per
+    /// [`Self::BUSY_CADENCE`]; the first busy sample is due at once.
+    pub fn due_busy(&mut self) -> bool {
+        self.enabled
+            && self
+                .last_busy
+                .is_none_or(|t| t.elapsed() >= Self::BUSY_CADENCE)
+    }
+
+    /// Mark a busy-window sample taken.
+    pub fn take_busy(&mut self) {
+        self.last_busy = Some(Instant::now());
+    }
+
+    /// How often a busy window is sampled for the record.
+    pub const BUSY_CADENCE: Duration = Duration::from_secs(2);
 
     /// The screen just saw user input — push the settle window out.
     pub fn note_input(&mut self) {
@@ -298,5 +367,50 @@ mod tests {
         );
         assert!(!s.settled(true, 0), "must not interrogate a dirty frame");
         assert!(!s.settled(false, 3), "must not interrogate mid-batch");
+    }
+
+    #[test]
+    fn a_timed_out_query_has_its_late_answer_drained_not_believed() {
+        let mut s = ScreenProbeState::new(true);
+        s.note_park(pos(2, 55));
+        s.note_input(); // busy — the disease window
+        s.note_timeout();
+        // The terminal's late answer replays where the caret was before the
+        // timeout. Draining it is the difference between a witness and the
+        // 2026-12-20 false-positive burst.
+        let r = s.classify_next(pos(20, 55), Ok(pos(2, 55)));
+        assert!(
+            matches!(r, CursorIntegrity::StaleAnswer { .. }),
+            "the owed answer must be drained: {r:?}"
+        );
+        // The next honest answer may convict.
+        let r2 = s.classify_next(pos(20, 55), Ok(pos(6, 54)));
+        assert!(
+            matches!(r2, CursorIntegrity::Drifted { .. }),
+            "after the drain the probe must speak truth: {r2:?}"
+        );
+    }
+
+    #[test]
+    fn a_busy_window_still_samples_on_its_own_cadence() {
+        let mut s = ScreenProbeState::new(true);
+        s.note_input();
+        assert!(!s.due(false, 0), "the WARN verdict stays settled-only");
+        assert!(s.due_busy(), "the first busy sample is due at once");
+        s.take_busy();
+        assert!(!s.due_busy(), "busy sampling is rate-limited");
+    }
+
+    #[test]
+    fn poison_drains_only_one_answer() {
+        let mut s = ScreenProbeState::new(true);
+        s.note_timeout();
+        let _ = s.classify_next(pos(2, 55), Ok(pos(1, 55)));
+        let r = s.classify_next(pos(2, 55), Ok(pos(2, 55)));
+        assert_eq!(
+            r,
+            CursorIntegrity::InSync,
+            "only the owed answer is drained; the honest one counts"
+        );
     }
 }

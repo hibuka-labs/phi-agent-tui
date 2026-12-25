@@ -304,6 +304,31 @@ pub(super) async fn drain_input(
                                 draft = %draft.chars().take(200).collect::<String>().escape_debug(),
                                 "ctrl+l: forced full repaint"
                             );
+                            // Screen-integrity forensics (always on, no
+                            // switch): the garble persists until this
+                            // repaint, so the heal press IS the crime scene.
+                            // Capture the real terminal contents beside the
+                            // intended screen before `clear` wipes it
+                            // (spec-screen-integrity.md).
+                            let size = terminal.size().unwrap_or(ratatui::layout::Size {
+                                width: 0,
+                                height: 0,
+                            });
+                            let intended =
+                                crate::render::snapshot_text(app, size.width, size.height);
+                            crate::forensics::heal_capture(
+                                session_dir,
+                                &intended,
+                                &crate::forensics::CaptureMeta {
+                                    tty: crate::forensics::tty_name()
+                                        .unwrap_or_else(|| "unknown".to_string()),
+                                    trigger: "heal".to_string(),
+                                    cols: size.width,
+                                    rows: size.height,
+                                    draft: draft.clone(),
+                                    captured_before_repaint: true,
+                                },
+                            );
                             terminal.clear()?;
                             *dirty = true;
                             app.set_notice("screen redrawn");
