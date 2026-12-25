@@ -659,7 +659,9 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                 && (abs == 0 || app.visual_map.output_at(abs - 1) != Some(idx))
         });
         if is_running_head && let Some(span) = row.spans.first_mut() {
-            span.content = app.spinner_char().to_string().into();
+            // Repaint the marker slot (frame + pad), not the bare frame —
+            // the slot is what keeps the name on the text column.
+            span.content = crate::render::marker_slot(app.spinner_char()).into();
         }
     }
 

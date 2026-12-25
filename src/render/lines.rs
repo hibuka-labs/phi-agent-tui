@@ -206,6 +206,16 @@ fn head_tail_budget(budget: usize) -> (usize, usize) {
     (head, budget.saturating_sub(head).saturating_sub(3))
 }
 
+/// The marker slot: the state glyph padded to the fixed 2-column slot, so the
+/// tool name always starts on the text column whatever the glyph's own width
+/// (`●` fills the slot, `x` and a braille spinner frame pad out to it). The
+/// running-row spinner patch must repaint through this too — a bare frame in
+/// the slot collapses it to 1 and glues the name.
+pub(super) fn marker_slot(glyph: &str) -> String {
+    let pad = 2usize.saturating_sub(phi_tui::width::str_width(glyph));
+    format!("{glyph}{}", " ".repeat(pad))
+}
+
 /// A tool invocation line, composed rather than uniformly tinted.
 ///
 /// On a live call the `*` in `text` is a marker slot, not a glyph: it is
@@ -258,10 +268,9 @@ pub(super) fn tool_invocation_line(
         ToolState::Failed | ToolState::Denied => "x",
     };
     // The marker slot is a fixed 2 columns: the budgeted `●` fills it, a
-    // narrower glyph (`x`, an ASCII spinner) pads out to it. The name starts
-    // right after the slot — the text column (col 2) comments and thinking
-    // ride too.
-    let pad = 2usize.saturating_sub(phi_tui::width::str_width(glyph));
+    // narrower glyph (`x`, a braille spinner frame) pads out to it. The name
+    // starts right after the slot — the text column (col 2) comments and
+    // thinking ride too.
     let args = match max_cols {
         Some(budget) => {
             // marker slot (2) + name + gap — the slot is constant either way.
@@ -279,10 +288,7 @@ pub(super) fn tool_invocation_line(
         None => args_text.to_string(),
     };
     let mut spans = vec![
-        Span::styled(
-            format!("{glyph}{}", " ".repeat(pad)),
-            tool_state_style(state, theme),
-        ),
+        Span::styled(marker_slot(glyph), tool_state_style(state, theme)),
         Span::styled(who.to_string(), tool_row_face_style(state, theme)),
     ];
     if !args.is_empty() {

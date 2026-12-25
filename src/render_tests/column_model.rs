@@ -73,6 +73,32 @@ fn denied_glyph_keeps_the_name_at_the_text_column() {
     assert_eq!(col_of(row, "Shell"), 2, "name off the text column: {row:?}");
 }
 
+/// protects: the live spinner — a 1-wide braille frame patched over the row
+/// head every frame — keeps the marker slot's pad, so the name rides the text
+/// column while the row animates (the patch must repaint the slot, not the
+/// bare frame). fails_when: the spinner glues onto the tool name.
+#[test]
+fn running_spinner_keeps_the_name_at_the_text_column() {
+    let mut app = App::new();
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "Shell".to_string(),
+        args_json: serde_json::json!({"command": "sleep 1"}).to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    let text = snapshot_text(&mut app, 100, 12);
+    let row = text
+        .lines()
+        .find(|r| r.contains("sleep 1"))
+        .unwrap_or_else(|| panic!("running row missing:\n{text}"));
+    assert_eq!(
+        col_of(row, "Shell"),
+        2,
+        "spinner glues the name off the text column: {row:?}"
+    );
+}
+
 /// protects: a model comment wears ONE white dot at the block head and its
 /// text starts on the text column; soft-wrap continuations and further
 /// paragraphs of the same message hang at col 2 with no more dots
