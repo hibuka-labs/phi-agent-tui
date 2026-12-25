@@ -137,8 +137,8 @@ fn status_bar_shows_mode_with_switch_hint() {
     let bar = snap.lines().last().unwrap_or_default();
     // The badge teaches its toggle where it lives (Claude Code style).
     assert_eq!(
-        bar, "  >> auto mode on (shift+tab to cycle)",
-        "mode block alone on the bottom bar, no key-hint string:\n{snap}"
+        bar, "  >> auto mode on (shift+tab to cycle) - up for history",
+        "mode block + its teaching on the bottom bar:\n{snap}"
     );
 }
 
@@ -203,7 +203,7 @@ fn status_bar_right_slot_shows_scroll_position_off_bottom() {
     let snap = snapshot_text(&mut app, 80, 20);
     let bar = snap.lines().last().unwrap_or_default();
     assert_eq!(
-        bar, "  >> auto mode on (shift+tab to cycle)",
+        bar, "  >> auto mode on (shift+tab to cycle) - up for history",
         "quiet right slot while following the bottom:\n{snap}"
     );
 
@@ -219,7 +219,7 @@ fn status_bar_right_slot_shows_scroll_position_off_bottom() {
     let snap = snapshot_text(&mut app, 80, 20);
     let bar = snap.lines().last().unwrap_or_default();
     assert_eq!(
-        bar, "  >> auto mode on (shift+tab to cycle)",
+        bar, "  >> auto mode on (shift+tab to cycle) - up for history",
         "back at the bottom the slot goes quiet again:\n{snap}"
     );
 }
@@ -290,5 +290,46 @@ fn interrupt_hint_rides_only_while_a_turn_runs() {
     assert!(
         bar.contains("(shift+tab to cycle) - esc to interrupt"),
         "running teaches the interrupt key:\n{snap}"
+    );
+}
+
+/// protects: the action hints teach keys — they stand only while the
+/// composer is empty. Typed text is the user's own plan; a "what now?" hint
+/// competing with it is noise. The mode badge is state, not teaching, and
+/// stays. fails_when: hints ride over typed text.
+#[test]
+fn typing_hides_the_action_hints() {
+    let mut app = App::new();
+    app.push_system("hello");
+    app.composer.insert_str("on it");
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(
+        bar.starts_with("  >> auto mode on"),
+        "the badge is state — it stays:\n{snap}"
+    );
+    assert!(
+        !bar.contains("(shift+tab to cycle)"),
+        "the cycle hint must hide while typing:\n{snap}"
+    );
+    assert!(
+        !bar.contains("esc to interrupt") && !bar.contains("for history"),
+        "action hints must hide while typing:\n{snap}"
+    );
+}
+
+/// protects: the idle row teaches the one key worth knowing when there is
+/// nothing to interrupt — history recall (ASCII wording: the arrows class
+/// is CJK-double-width and the chrome guard keeps it out). fails_when: the
+/// idle row ends at the cycle hint with no action hint.
+#[test]
+fn idle_hint_teaches_history_recall() {
+    let mut app = App::new();
+    app.push_system("hello");
+    let snap = snapshot_text(&mut app, 80, 24);
+    let bar = snap.lines().last().unwrap_or_default();
+    assert!(
+        bar.contains("(shift+tab to cycle) - up for history"),
+        "the idle row must teach history recall:\n{snap}"
     );
 }

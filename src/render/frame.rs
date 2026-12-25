@@ -383,20 +383,29 @@ pub(super) fn render_status(f: &mut Frame, app: &App, area: Rect) {
         // T14: the badge words are product copy (ApprovalCopy::mode_badge);
         // the severity color above stays shell mechanism.
         Span::styled((app.copy.approval.mode_badge)(&mode), badge_style),
-        Span::raw(" "),
-        Span::styled(
+    ];
+    // One teaching per row: the trailing hint names the most pressing key
+    // and steps aside for stronger teachers — typed text (the user is
+    // already doing), a right-slot notice (which carries its own action),
+    // or the task badge's own manage hint. The interrupt key outranks them
+    // all while a turn runs.
+    if app.composer.is_empty() {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(
             app.copy.mode_cycle_hint.as_str(),
             Style::default().fg(theme.hint),
-        ),
-    ];
-    // The interrupt hint is honest only while a turn runs — at idle a key
-    // that does nothing is a false hint, so the row ends at the cycle hint.
-    if matches!(app.status, crate::app::AgentStatus::Running { .. }) {
-        spans.push(Span::raw(" - "));
-        spans.push(Span::styled(
-            app.copy.interrupt_hint.as_str(),
-            Style::default().fg(theme.hint),
         ));
+        let teaching = if matches!(app.status, crate::app::AgentStatus::Running { .. }) {
+            Some(app.copy.interrupt_hint.as_str())
+        } else if status_bar_right(app).is_none() && !app.should_show_task_panel() {
+            Some(app.copy.idle_hint.as_str())
+        } else {
+            None
+        };
+        if let Some(action) = teaching {
+            spans.push(Span::raw(" - "));
+            spans.push(Span::styled(action, Style::default().fg(theme.hint)));
+        }
     }
     // Task badge (nav-ring design §3): the count wears the green slot, an
     // unacked failure adds its red count (ASCII wording — `✗` is CJK-width
