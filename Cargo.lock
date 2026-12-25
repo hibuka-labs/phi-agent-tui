@@ -2307,7 +2307,7 @@ dependencies = [
 
 [[package]]
 name = "phi-agent-tui"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2381,9 +2381,9 @@ dependencies = [
 
 [[package]]
 name = "phi-tui"
-version = "0.7.1"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2821f0ba58910ba34c730add0c4a7e391f390b0204cf909841e17670469e3290"
+checksum = "a810c3c7296f389b0205f3ac51a287a6eccefb5d1da2bffe2bdd5a693ce8f941"
 dependencies = [
  "crossterm 0.28.1",
  "pulldown-cmark",

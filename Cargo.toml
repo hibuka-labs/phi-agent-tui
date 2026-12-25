@@ -1,6 +1,6 @@
 [package]
 name = "phi-agent-tui"
-version = "0.7.2"
+version = "0.8.0"
 edition = "2024"
 description = "Reusable terminal-app shell for LLM agent products: event loop, transcript translation, theme, approval/ask interaction machinery, and the ShellSpec/ShellHandles wire-up. No product strategy lives here."
 license = "MIT OR Apache-2.0"
@@ -17,7 +17,7 @@ phi-agent = { version = "0.26.2", features = ["skill", "multi-agent", "shell"] }
 # Chat-TUI component layer (lines / transcript / stream / wrap / viewport /
 # selection / picker / completer / markdown / diff) — pure widgets, no agent
 # semantics (phi-tui's own charter).
-phi-tui = { version = "0.7.1" }
+phi-tui = { version = "0.8.0" }
 # Background shell task registry (the quit path shuts it down) + tail reader.
 phi-kernel-tools = { version = "0.17.3", features = ["shell"] }
 # Per-turn token usage telemetry + session metrics (observability = mechanism).

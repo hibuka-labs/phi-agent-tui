@@ -4,6 +4,31 @@ All notable changes to phi-agent-tui.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
+### Added
+- **The `Theme.code` accent slot.** Inline code, links, math and headings take
+  the periwinkle accent (`#C3C9FF`) through the new `code` slot, fed into
+  `phi_tui::markdown::render_markdown_with`; the user voice mark moves to a
+  pale cyan (`#98D8DB`). Both hues are pinned truecolor — ANSI Cyan is
+  terminal-defined, and the voice mark must not drift across terminals.
+- **The tool-row state dot is a solid `●`** on settled and queued rows. Its
+  width is budgeted (counts 2 via `phi_tui::width`) and the row's budget math
+  measures the glyph instead of assuming one column — a CJK font paints it two
+  wide, a Latin font one, and the row fits either way.
+- **The mode row wears a `>>` chevron anchor and a running interrupt hint.**
+  The lamp takes the badge's light so the row reads as one indicator; the hint
+  rides only while a turn runs. New copy slot: `CopyTable::interrupt_hint`.
+
+### Fixed
+- **Subagent rows ride the Shell row contract.** The head is middle-cut to the
+  row budget and the purpose lands on its own grey caption row, instead of
+  running past the terminal and sticking the purpose to the line end.
+
+### Changed
+- Dependencies: `phi-tui` 0.8.0, `phi-agent` 0.26.2, `phi-kernel-tools`
+  0.17.3, `phi-telemetry` 0.10.1, `log-core` 0.1.5.
+
 ## [0.7.1] - 2026-12-13
 
 ### Added
