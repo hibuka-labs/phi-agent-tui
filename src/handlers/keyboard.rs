@@ -389,6 +389,27 @@ impl App {
                 if self.task_list_escape() {
                     return None;
                 }
+                // The status bar's "esc to interrupt" (render/frame.rs) is
+                // honest only while this arm is: while a turn runs a bare
+                // press cancels it and the draft survives — the draft is the
+                // user's own typing and an interrupt must never eat it. A
+                // chord (a terminal or desktop binding may own it) and an
+                // auto-Repeat (a held key) are swallowed whole: the Press
+                // decides, and nothing the Esc key delivers while a turn
+                // runs may reach the draft-clearing arm below.
+                let turn_runs =
+                    self.running || matches!(self.status, crate::app::AgentStatus::Running { .. });
+                if turn_runs {
+                    let bare = !modifiers.intersects(
+                        KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                    );
+                    if kind == KeyEventKind::Press && bare {
+                        tracing::info!("esc: running -> cancel");
+                        self.set_notice("Cancelling...");
+                        return Some(Action::Cancel);
+                    }
+                    return None;
+                }
                 if self.selection_state.selection.is_some() {
                     self.selection_state.selection = None;
                 } else {

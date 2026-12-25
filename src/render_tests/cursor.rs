@@ -17,6 +17,9 @@ use phi_tui::lines::OutputLine;
 /// Screen cell of the composer's caret: `"> "` prefix + display width of the
 /// text before the cursor. Panics if the composer band is not where the
 /// layout says it is (single-row input, rules above and below).
+///
+/// Measured with the budgeted policy (`phi_tui::width`) — the same account the
+/// painter and the caret walk use, so an ambiguous glyph counts 2 columns.
 fn caret_cell(app: &App, height: u16) -> (u16, u16) {
     let input_row = height - 3;
     let (line, byte) = app.composer.cursor();
@@ -28,7 +31,7 @@ fn caret_cell(app: &App, height: u16) -> (u16, u16) {
         if b >= byte {
             break;
         }
-        w += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0) as u16;
+        w += phi_tui::width::char_width(ch) as u16;
         b += ch.len_utf8();
     }
     (w, input_row)
@@ -126,6 +129,70 @@ fn real_cursor_caret_column_counts_wide_glyphs() {
         (2 + 8, h - 3),
         "end of four wide glyphs is eight columns"
     );
+}
+
+/// The smart-quote drift (session 20261225_543f01b8): type Chinese, press `"`
+/// — the IME's smart punctuation answers with `“`/`”` — then type again, and
+/// the caret no longer sat where the text ended ("光标和实际对不齐"). The
+/// caret walk counts an ambiguous glyph as 2 budgeted columns while the
+/// painter used to place it in 1 strict cell, so the parked caret — the
+/// anchor macOS draws the IME preedit at — drifted one column right per curly
+/// quote. Whatever the painter puts on the input row is where the caret must
+/// land.
+#[test]
+fn curly_quote_row_parks_the_caret_on_the_painted_text() {
+    let (w, h) = (100u16, 24u16);
+    let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+    let mut app = App::new();
+    // The repro shape: Chinese, a `"` the IME smart-converts to a curly
+    // quote, then more input.
+    app.composer.insert_str("帮我“讲一个故事，恐怖故事可以”");
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+    // Teeth (negative probe): the fixture must carry the disagreeing class —
+    // strict and budgeted widths differ by one column per curly quote, or
+    // this test cannot see the drift at all.
+    let text = "帮我“讲一个故事，恐怖故事可以”";
+    let strict: usize = text
+        .chars()
+        .map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0))
+        .sum();
+    assert_eq!(
+        phi_tui::width::str_width(text),
+        strict + 2,
+        "fixture must hold two ambiguous glyphs for this test to bite"
+    );
+
+    // What the user sees: the rightmost advance the painter put on the
+    // input row. A policy-painted ambiguous glyph owns two columns (symbol
+    // `"” "` carries the filler), so its cell's strict symbol width already
+    // spans the reservation; blank continuation cells are skipped.
+    let buf = terminal.backend().buffer();
+    let row = h - 3;
+    let mut painted_end = 0u16;
+    for x in 0..w {
+        let sym = buf[(x, row)].symbol();
+        if sym.chars().all(|c| c == ' ') {
+            continue;
+        }
+        painted_end = painted_end.max(x + unicode_width::UnicodeWidthStr::width(sym) as u16);
+    }
+    // And the paint side must itself be budgeted: painted_end is two columns
+    // past the strict-width end (one per curly quote), never equal to it —
+    // strict painting is exactly the regression this pins.
+    let strict_end = 2 + strict as u16;
+    assert_ne!(
+        painted_end, strict_end,
+        "paint must reserve budgeted columns for the curly quotes"
+    );
+
+    // Where the IME will draw its preedit: the parked hardware caret.
+    let pos = terminal.backend().cursor_position();
+    assert_eq!(
+        pos.x, painted_end,
+        "the caret must sit where the painted glyphs end (session 20261225_543f01b8)"
+    );
+    assert_eq!(pos.y, row, "caret belongs on the input row");
 }
 
 /// The fake REVERSED caret must be gone: a block cursor over a REVERSED cell

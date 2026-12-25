@@ -1,5 +1,7 @@
 //! Global key handling and viewport scrolling.
 
+use crossterm::event::KeyEventKind;
+
 use super::super::*;
 use super::common::*;
 
@@ -59,6 +61,63 @@ fn ctrl_c_cancels_when_running() {
         app.handle_key(KeyCode::Char('c'), KeyModifiers::CONTROL),
         Some(Action::Cancel)
     );
+}
+
+/// protects: the status bar's "esc to interrupt" (render/frame.rs) is
+/// honest — a bare Esc while a turn runs cancels it, and the typed draft
+/// survives the interrupt (Ctrl+C priority-2 semantics: the draft is the
+/// user's own typing and is never a casualty of an interrupt).
+/// fails_when: Esc clears the draft and leaves the turn running — the
+/// hint then teaches a key whose only effect is destroying typing.
+#[test]
+fn esc_interrupts_a_running_turn_and_keeps_the_draft() {
+    let mut app = App::new();
+    app.running = true;
+    app.composer.insert_str("keep me");
+    assert_eq!(
+        app.handle_key(KeyCode::Esc, KeyModifiers::NONE),
+        Some(Action::Cancel)
+    );
+    assert_eq!(
+        app.composer.text(),
+        "keep me",
+        "the draft survives the interrupt"
+    );
+}
+
+/// While a turn runs only a bare press interrupts: a chorded Esc (a
+/// terminal or desktop binding may own that chord) and an auto-Repeat (a
+/// held key) are swallowed whole — neither may reach the cancel, and
+/// neither may fall through to the draft-clearing arm.
+#[test]
+fn while_running_a_chord_or_repeat_esc_is_swallowed_whole() {
+    let mut app = App::new();
+    app.running = true;
+    app.composer.insert_str("keep me");
+    assert_eq!(
+        app.handle_key_event(KeyCode::Esc, KeyModifiers::CONTROL, KeyEventKind::Press),
+        None
+    );
+    assert_eq!(
+        app.handle_key_event(KeyCode::Esc, KeyModifiers::NONE, KeyEventKind::Repeat),
+        None
+    );
+    assert_eq!(
+        app.composer.text(),
+        "keep me",
+        "nothing the Esc key delivers while a turn runs may eat the draft"
+    );
+}
+
+/// At idle Esc keeps its old meaning: clear the draft, never a cancel and
+/// never a quit — the interrupt key is inert when there is nothing to
+/// interrupt (the status bar hides its hint here for the same reason).
+#[test]
+fn esc_at_idle_clears_the_draft_instead_of_cancelling() {
+    let mut app = App::new();
+    app.composer.insert_str("draft");
+    assert_eq!(app.handle_key(KeyCode::Esc, KeyModifiers::NONE), None);
+    assert_eq!(app.composer.text(), "");
 }
 
 #[test]
