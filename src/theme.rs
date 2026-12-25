@@ -76,9 +76,17 @@ pub struct Theme {
     /// dimmer than results, still legible. On light the same role wants a
     /// mid-dark gray.
     pub thought: Color,
-    /// Your own input in the transcript. ANSI Blue is navy on dark themes and
-    /// near-black on light ones, so both sets are truecolor brights/deeps.
+    /// Your own input in the transcript — the human voice mark. A truecolor
+    /// pale cyan on dark, a deep teal on Light: the markdown accent took the
+    /// blue ([`Self::code`]), and ANSI Cyan is terminal-defined (neon on some
+    /// themes, near-invisible on others), so both schemes pin the hue.
     pub user: Color,
+    /// Markdown accent (inline code, links, math, headings). Flows into
+    /// `phi_tui::markdown::render_markdown_with` at the render sites — one
+    /// stylesheet slot, so a recolor (config override included) lands in one
+    /// place. Truecolor periwinkle on dark; Light needs a deep indigo to hold
+    /// white backgrounds.
+    pub code: Color,
     /// Brand warm: the mode badge. A lighter step of the logo's warm gradient —
     /// the gradient start `--warm-1` (`#ff6a3d`) reads dark and reddish at
     /// chrome text size, so the badge rides the banner's Slogan stop
@@ -121,7 +129,8 @@ impl Theme {
             good: Color::Rgb(0x66, 0xbb, 0x6a),
             faint: Color::Rgb(0x8a, 0x8a, 0x8a),
             thought: Color::Rgb(0x9e, 0x9e, 0x9e),
-            user: Color::Rgb(0x5a, 0xa7, 0xf7),
+            user: Color::Rgb(0x98, 0xd8, 0xdb),
+            code: Color::Rgb(0xc3, 0xc9, 0xff),
             warm: Color::Rgb(0xff, 0xb0, 0x66),
             warm_bright: Color::Rgb(0xff, 0xc1, 0x5e),
             prompt_border: Color::Rgb(0xff, 0xb2, 0x58),
@@ -141,7 +150,8 @@ impl Theme {
             good: Color::Rgb(0x2e, 0x7d, 0x32),
             faint: Color::Rgb(0x6e, 0x6e, 0x6e),
             thought: Color::Rgb(0x6b, 0x6b, 0x6b),
-            user: Color::Rgb(0x1a, 0x6f, 0xd4),
+            user: Color::Rgb(0x0f, 0x83, 0x8a),
+            code: Color::Rgb(0x3f, 0x4f, 0xc7),
             warm: Color::Rgb(0xe0, 0x7a, 0x3c),
             warm_bright: Color::Rgb(0xf0, 0x91, 0x3c),
             prompt_border: Color::Rgb(0xdb, 0x7d, 0x29),
@@ -280,6 +290,7 @@ mod tests {
             ("faint", dark.faint, light.faint),
             ("thought", dark.thought, light.thought),
             ("user", dark.user, light.user),
+            ("code", dark.code, light.code),
             ("warm", dark.warm, light.warm),
             ("warm_bright", dark.warm_bright, light.warm_bright),
             ("prompt_border", dark.prompt_border, light.prompt_border),

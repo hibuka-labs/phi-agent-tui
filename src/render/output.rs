@@ -365,7 +365,7 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
         // answer until it commits. Rows carry their wrap seams so a drag that
         // copies mid-stream rejoins what the wrap split (what you see).
         let width = app.transcript.wrap_width();
-        let md_lines = render_markdown_with_width(raw, Some(width));
+        let md_lines = render_markdown_with(raw, Some(width), app.theme().code);
         for md_line in md_lines {
             for (wrapped, seam) in wrap_line_rows(md_line, width) {
                 app.visual_map

@@ -327,7 +327,7 @@ pub(super) fn content_rows(
         // The width budget is what keeps a table a table: without it a
         // long cell makes the box wider than the pane and the
         // soft-wrap below shreds the borders.
-        let md_lines = render_markdown_with_width(&line.text, Some(width));
+        let md_lines = render_markdown_with(&line.text, Some(width), theme.code);
         for md_line in md_lines {
             for (wrapped, seam) in wrap_line_rows(md_line, width) {
                 out.push(ContentRow {
