@@ -301,7 +301,7 @@ pub(super) fn args_label(
 /// The tail gets about a third of the budget: a command's tail (`| tail -15`,
 /// `2>&1`) says what the command really did, while the head only says which
 /// program ran.
-fn elide_middle(s: &str, max_cols: usize) -> String {
+pub(super) fn elide_middle(s: &str, max_cols: usize) -> String {
     if phi_tui::width::str_width(s) <= max_cols {
         return s.to_string();
     }

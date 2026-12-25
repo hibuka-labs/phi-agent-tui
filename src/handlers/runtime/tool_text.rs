@@ -8,7 +8,7 @@ use phi_tui::wrap::one_line;
 use crate::theme::ShellToken;
 
 mod args_label;
-use args_label::{args_label, fmt_ms};
+use args_label::{args_label, elide_middle, fmt_ms};
 
 /// Render a notice line for the TUI.
 ///
@@ -186,7 +186,7 @@ pub(super) fn tool_invocation_text(
                 .and_then(|v| v.as_str())
                 == Some("spawn"));
     if is_spawn {
-        return spawn_invocation_text(tool_name, args_json, prefix)
+        return spawn_invocation_text(tool_name, args_json, prefix, max_cols)
             .unwrap_or_else(|| format!("{prefix}{tool_name}"));
     }
     let args: serde_json::Value = match parsed {
@@ -269,14 +269,14 @@ pub(super) fn rewritten_shell_invocation(
     Some((format!("* {body}"), detail))
 }
 
-/// Budget for the task gist on a `SpawnAgent` invocation line, and for the
-/// outcome message on its result line.
+/// Budget for the outcome message on a `SpawnAgent` result line.
 ///
-/// **Not** the terminal width: the gist is a label, and a label that
+/// **Not** the terminal width: the outcome is a label, and a label that
 /// re-expands into a paragraph on a wide terminal is the exact dump this line
 /// exists to avoid (session 20261006_9264ba3e — four spawn briefs ate the
 /// pane). The task brief itself rides the preview ladder, whole, one
-/// keypress away.
+/// keypress away. (The invocation row's head stopped using this cap on
+/// 2026-12-25 — it now follows the Shell row budget.)
 const SPAWN_GIST_COLS: usize = 56;
 
 /// The task head a spawn invocation line shows, and how it relates to the
@@ -293,21 +293,64 @@ fn spawn_task_head(task: &str) -> (String, MetaHead) {
 }
 
 /// Compact invocation text for `SpawnAgent`: `spawn_agent <name> - <task
-/// gist>`. The raw args JSON is a multi-KB dump (the full self-contained
-/// task text) — in session 20260904_e6612477 its invisible tail was the dead
-/// air of a 20 s LLM call. Name + one task line is all the transcript needs;
-/// the fold under the line, the task panel and the tool result carry the rest.
-/// `None` → the caller falls back to the generic rendering.
-fn spawn_invocation_text(tool_name: &str, args_json: &str, prefix: &str) -> Option<String> {
+/// head>  purpose …`. The raw args JSON is a multi-KB dump (the full
+/// self-contained task text) — in session 20260904_e6612477 its invisible
+/// tail was the dead air of a 20 s LLM call. Name + one task line is all the
+/// transcript needs; the fold under the line, the task panel and the tool
+/// result carry the rest. `None` → the caller falls back to the generic
+/// rendering.
+///
+/// 2026-12-25: the head now rides WHOLE (flattened) — the row face elides it
+/// to the row budget exactly like a Shell command, instead of the old 56-col
+/// gist cap that cut subagent rows far earlier than Shell rows on the same
+/// screen. The purpose rides the same `  purpose …` tail contract as the
+/// generic label (`args_label`), so it lands on its own grey caption row.
+fn spawn_invocation_text(
+    tool_name: &str,
+    args_json: &str,
+    prefix: &str,
+    max_cols: usize,
+) -> Option<String> {
     let args: serde_json::Value = serde_json::from_str(args_json).ok()?;
     let name = args.get("task_name").and_then(|v| v.as_str())?;
     let task = args.get("task").and_then(|v| v.as_str()).unwrap_or("");
-    let (gist, _) = spawn_task_head(task);
-    Some(if gist.is_empty() {
-        format!("{prefix}{tool_name} {name}")
+    let head = task.lines().next().unwrap_or("").trim();
+    let flat_head = head.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The head gets the row's budget and the Shell command's cut (middle:
+    // head and tail both survive) — one row, and a row that fills the
+    // terminal like every other tool row.
+    // TWO spaces after the tool name — `split_tool_body`'s parser contract.
+    // One space swallowed the whole `name - head` into `who` (never elided →
+    // the overlong rows) and pushed the purpose tail into the lone-purpose
+    // case (no caption row).
+    let gutter = 2
+        + phi_tui::width::str_width(prefix)
+        + phi_tui::width::str_width(tool_name)
+        + 2
+        + phi_tui::width::str_width(name)
+        + 3; // " - "
+    let budget = max_cols.saturating_sub(gutter).max(8);
+    let shown = elide_middle(&flat_head, budget);
+    let mut row = if shown.is_empty() {
+        format!("{prefix}{tool_name}  {name}")
     } else {
-        format!("{prefix}{tool_name} {name} - {gist}")
-    })
+        format!("{prefix}{tool_name}  {name} - {shown}")
+    };
+    // The purpose is the call's WHY (C 域 §3.1) — same tail contract as the
+    // generic label, capped as a phrase (mirrors `args_label`'s cap).
+    const PURPOSE_MAX_COLS: usize = 64;
+    let purpose = args
+        .get("purpose")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| one_line(s, PURPOSE_MAX_COLS))
+        .filter(|s| !s.is_empty());
+    if let Some(p) = purpose {
+        row.push_str("  purpose ");
+        row.push_str(&p);
+    }
+    Some(row)
 }
 
 /// Human label for a `SpawnAgent` result.
@@ -822,17 +865,34 @@ mod rtk_note_tests {
     }
 
     /// protects: the merged `Agent` spawn keeps the compact row and the
-    /// folded task brief the old `SpawnAgent` had. fails_when=`Agent` falls
-    /// through to the generic JSON dump (multi-KB brief on the row).
+    /// folded task brief the old `SpawnAgent` had — and on 2026-12-25 gained
+    /// the Shell row's two courtesies: the head rides WHOLE (the row face
+    /// elides to the row budget, no 56-col pre-cap) and the purpose lands as
+    /// the `  purpose …` tail the caption row splits off. fails_when=`Agent`
+    /// falls through to the generic JSON dump, or the row shows a bare
+    /// 56-col gist with the purpose dropped.
     #[test]
-    fn agent_spawn_keeps_the_compact_row_and_folded_brief() {
-        let args = r#"{"action":"spawn","purpose":"probe","task_name":"slice_1","task":"Investigate module boundaries\nand report"}"#;
-        let text = tool_invocation_text("Agent", args, "", 80, std::path::Path::new("/tmp"));
+    fn agent_spawn_rides_the_shell_row_budget_and_purpose_caption() {
+        let long_head = "Investigate module boundaries across every crate in the workspace and report the seams you find";
+        let args = format!(
+            r#"{{"action":"spawn","purpose":"probe the seams","task_name":"slice_1","task":"{long_head}\nand report"}}"#
+        );
+        let text = tool_invocation_text("Agent", &args, "", 120, std::path::Path::new("/tmp"));
         assert!(
-            text.starts_with("Agent slice_1 - Investigate module boundaries"),
+            text.starts_with("Agent  slice_1 - Investigate module boundaries"),
             "{text}"
         );
-        let detail = build_tool_detail("Agent", args, &text).expect("folded brief");
+        // Shell-like length: the head is not pre-cut at the old 56-col gist.
+        assert!(
+            text.contains("the seams you find"),
+            "the head rides whole past 56 cols: {text}"
+        );
+        // The purpose rides the tail contract (split_purpose_tail's shape).
+        assert!(
+            text.contains("  purpose probe the seams"),
+            "the purpose must ride the tail: {text}"
+        );
+        let detail = build_tool_detail("Agent", &args, &text).expect("folded brief");
         assert!(matches!(detail, LineDetail::Folded { .. }), "{detail:?}");
 
         // A non-spawn Agent action keeps the generic rendering (no brief fold).

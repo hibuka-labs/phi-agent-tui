@@ -252,3 +252,44 @@ fn a_code_cell_row_reads_the_label_off_the_cell() {
         "the alias still labels the row: {row}"
     );
 }
+
+/// protects: an Agent spawn row rides the Shell row's two courtesies — the
+/// purpose splits onto its own grey caption row (the two-space contract of
+/// `split_tool_body`), and the head is elided to the row budget instead of
+/// swallowing the whole line (2026-12-25 rollout: a one-space join fed the
+/// whole `name - head` to `who`, which is never elided — overlong rows, and
+/// the purpose tail read as a lone purpose so no caption appeared).
+/// fails_when=the purpose rides inline on the call row, or the head runs
+/// past the row width.
+#[test]
+fn agent_spawn_rows_split_the_purpose_and_stay_inside_the_row() {
+    let mut app = App::new();
+    app.set_wrap_width(80);
+    let head = "分析".repeat(40); // 160 display cols — over any row budget
+    app.handle_event(TuiEvent::Runtime(started(
+        "Agent",
+        serde_json::json!({
+            "action": "spawn",
+            "purpose": "看 LSP 模块",
+            "task_name": "lsp-core",
+            "task": format!("{head}\n第二行"),
+        }),
+    )));
+    let snap = snapshot_text(&mut app, 80, 24);
+    let rows: Vec<&str> = snap.lines().collect();
+    let i = rows
+        .iter()
+        .position(|r| r.contains("lsp-core"))
+        .expect("call row present");
+    assert!(
+        phi_tui::width::str_width(rows[i]) <= 80,
+        "row overflows: {:?}",
+        rows[i]
+    );
+    assert!(!rows[i].contains(&head), "head dumped whole: {:?}", rows[i]);
+    assert!(
+        rows[i + 1].trim_start().starts_with("purpose "),
+        "the purpose must be its own caption row: {:?}",
+        &rows[i..(i + 2).min(rows.len())]
+    );
+}

@@ -107,7 +107,7 @@ fn spawn_task_brief_rides_the_preview_ladder() {
     }));
     let last = app.transcript.output.last().unwrap();
     assert!(
-        last.text.starts_with("* SpawnAgent analyze-pi - "),
+        last.text.starts_with("* SpawnAgent  analyze-pi - "),
         "got: {}",
         last.text
     );
@@ -123,10 +123,11 @@ fn spawn_task_brief_rides_the_preview_ladder() {
 #[test]
 fn spawn_task_head_is_abbreviated_when_the_first_line_is_long() {
     let mut app = App::new();
-    // A first line past the gist budget is truncated in the meta row; the
-    // ladder restores the full head at full expansion (Abbreviated), so the
-    // truncation never loses text.
-    let head = "分析".repeat(40); // 160 display cols > the 56-col gist
+    // A first line past the ROW budget is middle-cut like a Shell command
+    // (head and tail survive); the ladder restores the whole head at full
+    // expansion (Abbreviated), so the truncation never loses text.
+    app.set_wrap_width(80);
+    let head = "分析".repeat(40); // 160 display cols > the 80-col row budget
     let task = format!("{head}\n第二行");
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),

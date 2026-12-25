@@ -364,7 +364,7 @@ fn spawn_agent_invocation_line_is_compacted() {
     let last = app.transcript.output.last().unwrap();
     assert!(
         last.text
-            .starts_with("* SpawnAgent analyze-pi - 分析 /Users/me/pi 工程的 agent 循环"),
+            .starts_with("* SpawnAgent  analyze-pi - 分析 /Users/me/pi 工程的 agent 循环"),
         "got: {}",
         last.text
     );
