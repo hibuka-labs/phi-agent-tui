@@ -87,7 +87,8 @@ mod resume_digest_tests {
 mod replay_tests {
     use super::super::*;
     use crate::app::App;
-    use phi_tui::lines::LineKind;
+    use phi_agent::llm_trait::message::ToolCallMessage;
+    use phi_tui::lines::{LineKind, ToolState};
 
     fn assistant(text: &str) -> ChatMessage {
         ChatMessage::Assistant {
@@ -96,6 +97,136 @@ mod replay_tests {
             thinking_signature: None,
             tool_calls: None,
         }
+    }
+
+    fn assistant_calls(calls: Vec<(&str, &str, &str)>) -> ChatMessage {
+        ChatMessage::Assistant {
+            content: None,
+            reasoning_content: None,
+            thinking_signature: None,
+            tool_calls: Some(
+                calls
+                    .into_iter()
+                    .map(|(id, name, arguments)| ToolCallMessage {
+                        id: id.into(),
+                        name: name.into(),
+                        arguments: arguments.into(),
+                    })
+                    .collect(),
+            ),
+        }
+    }
+
+    fn tool(id: &str, name: Option<&str>, content: &str) -> ChatMessage {
+        ChatMessage::Tool {
+            tool_call_id: id.into(),
+            name: name.map(String::from),
+            content: content.into(),
+            images: Vec::new(),
+        }
+    }
+
+    fn first_row(
+        app: &App,
+        kind: LineKind,
+    ) -> &phi_tui::lines::OutputLine<crate::theme::ShellToken> {
+        app.transcript
+            .output
+            .iter()
+            .find(|l| l.kind == kind)
+            .expect("row of that kind")
+    }
+
+    /// The replay skeleton's call row is the LIVE invocation row — tool name
+    /// plus readable arguments, wearing the settled glyph — not a bare
+    /// `⚙ name` marker. "What did this call do" is the bright row a resumed
+    /// conversation must keep.
+    #[test]
+    fn replay_call_row_shows_tool_name_and_arguments() {
+        let mut app = App::new();
+        let msgs = vec![assistant_calls(vec![(
+            "tc1",
+            "Shell",
+            r#"{"command":"mkdir foo"}"#,
+        )])];
+        replay_messages_to_transcript(&mut app, &[], &msgs);
+        let call = first_row(&app, LineKind::Tool);
+        assert!(call.text.starts_with("* "), "{}", call.text);
+        assert!(call.text.contains("Shell"), "{}", call.text);
+        assert!(call.text.contains("mkdir foo"), "{}", call.text);
+        assert_eq!(call.tool_state, Some(ToolState::Done));
+    }
+
+    /// The result row wears the conclusion label (live design §4), not the
+    /// machine head of the raw output — and the raw body is nowhere on the
+    /// row: Ctrl+O history is deliberately not resumed. The fixture pins
+    /// `ListFiles`: it is a dispatch key the wire-rename sweep leaves alone,
+    /// so the assertion reads the same before and after that sweep lands.
+    #[test]
+    fn replay_result_row_wears_the_conclusion_not_the_raw_head() {
+        let mut app = App::new();
+        let msgs = vec![
+            assistant_calls(vec![("tc1", "ListFiles", r#"{"path":"."}"#)]),
+            tool(
+                "tc1",
+                Some("ListFiles"),
+                "Listing '.' (19 files, 20 dirs):\n  .git/\n  src/",
+            ),
+        ];
+        replay_messages_to_transcript(&mut app, &[], &msgs);
+        let result = first_row(&app, LineKind::ToolResult);
+        assert!(
+            result.text.contains("listed 19 files"),
+            "{}",
+            result.text
+        );
+        assert!(!result.text.contains("Listing"), "{}", result.text);
+        assert!(
+            result.detail.is_none(),
+            "Ctrl+O history must not be resumed: {:?}",
+            result.detail
+        );
+    }
+
+    /// A persisted Tool message carries no name (the engine's
+    /// `ChatMessage::tool` constructor drops it) — the replay recovers it
+    /// from the calling Assistant's tool_calls. Parallel calls make the name
+    /// load-bearing: a mixed block keeps attribution on every result row.
+    #[test]
+    fn replay_recovers_missing_result_names_in_a_mixed_block() {
+        let mut app = App::new();
+        let msgs = vec![
+            assistant_calls(vec![
+                ("tc1", "Shell", r#"{"command":"ls"}"#),
+                ("tc2", "Cell", r#"{"code":"1+1"}"#),
+            ]),
+            tool("tc1", None, "file.txt"),
+            tool("tc2", None, "2"),
+        ];
+        replay_messages_to_transcript(&mut app, &[], &msgs);
+        let results: Vec<_> = app
+            .transcript
+            .output
+            .iter()
+            .filter(|l| l.kind == LineKind::ToolResult)
+            .collect();
+        assert_eq!(results.len(), 2);
+        assert!(results[0].text.contains("Shell"), "{}", results[0].text);
+        assert!(results[1].text.contains("Cell"), "{}", results[1].text);
+    }
+
+    /// Inside a single-tool block the result drops the redundant name (the
+    /// live `settle_tool_call` rule) — the call row above is the attribution.
+    #[test]
+    fn replay_result_drops_the_redundant_name_in_a_single_tool_block() {
+        let mut app = App::new();
+        let msgs = vec![
+            assistant_calls(vec![("tc1", "Shell", r#"{"command":"mkdir foo"}"#)]),
+            tool("tc1", None, "done"),
+        ];
+        replay_messages_to_transcript(&mut app, &[], &msgs);
+        let result = first_row(&app, LineKind::ToolResult);
+        assert_eq!(result.text, "  < done");
     }
 
     #[test]
