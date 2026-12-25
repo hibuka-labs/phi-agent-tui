@@ -24,17 +24,17 @@ fn path_label(path: &str) -> String {
 /// `(tool, key)` pairs whose schema default is `false` — a flag that only
 /// carries information when it is `true`.
 const FALSE_DEFAULT_FLAGS: &[(&str, &str)] = &[
-    ("execute_command", "background"),
+    ("Shell", "background"),
+    ("Edit", "replace_all"),
     ("history_list_items", "recent_first"),
     ("history_list_windows", "recent_first"),
     ("ListFiles", "recursive"),
     ("Task", "wait"),
     ("TaskOutput", "wait"),
-    ("write_file", "overwrite"),
 ];
 
 /// `(tool, key, default)` numeric knobs at their schema-documented default.
-/// `execute_command.timeout_ms` is conditional on `background` and lives in
+/// `Shell.timeout_ms` is conditional on `background` and lives in
 /// [`is_default_noise`].
 const DEFAULT_NUMBERS: &[(&str, &str, u64)] = &[
     ("history_list_items", "limit", 50),
@@ -48,7 +48,7 @@ const DEFAULT_NUMBERS: &[(&str, &str, u64)] = &[
     ("NotesRead", "start_line", 1),
     ("notes_search_contents", "max_files", 20),
     ("notes_search_contents", "max_matches", 5),
-    ("read_file", "limit", 2_000),
+    ("Read", "limit", 2_000),
     ("search", "max_results", 20),
     ("Task", "timeout_ms", 120_000),
     ("TaskOutput", "timeout_ms", 120_000),
@@ -82,7 +82,7 @@ fn is_default_noise(
     match v {
         serde_json::Value::Bool(false) => FALSE_DEFAULT_FLAGS.contains(&(tool_name, key)),
         serde_json::Value::Number(n) => {
-            let default = if (tool_name, key) == ("execute_command", "timeout_ms") {
+            let default = if (tool_name, key) == ("Shell", "timeout_ms") {
                 // Foreground dies at the tool timeout (schema: 120000);
                 // background runs until it ends (0 = never kill).
                 Some(if background { 0 } else { 120_000 })
@@ -94,10 +94,13 @@ fn is_default_noise(
         serde_json::Value::String(s) => match (tool_name, key) {
             // "Wherever the tool already is": the workspace the process runs
             // in, spelled absolute or as `.`.
-            ("execute_command", "working_dir") | ("ListFiles", "path") | ("search", "path") => {
+            ("Shell", "working_dir") | ("ListFiles", "path") | ("search", "path") => {
                 let s = s.trim();
                 s == "." || std::path::Path::new(s) == workspace_root
             }
+            // `replace` is the Edit schema default — only a real choice
+            // (`write`/`patch`) identifies the call.
+            ("Edit", "mode") => s == "replace",
             _ => false,
         },
         _ => false,
@@ -113,9 +116,9 @@ fn is_default_noise(
 /// merely spell out a schema default are dropped entirely — see
 /// [`is_default_noise`].
 ///
-/// Content payloads (`content`, `old_text`/`new_text`, `edits`, `task`) are
-/// never inlined here — they are either multi-KB or already rendered as the
-/// tool's structured block.
+/// Content payloads (`content`, `old_string`/`new_string`, `old_text`/`new_text`,
+/// `edits`, `patch`, `task`) are never inlined here — they are either multi-KB
+/// or already rendered as the tool's structured block.
 ///
 /// `budget` is the display columns the joined label may occupy — the room the
 /// terminal actually has after the `* {tool}  ` gutter. Each value elides to
@@ -134,6 +137,9 @@ pub(super) fn args_label(
         "content",
         "old_text",
         "new_text",
+        "old_string",
+        "new_string",
+        "patch",
         "edits",
         "task",
         "description",
@@ -147,8 +153,8 @@ pub(super) fn args_label(
         None => return String::new(),
     };
 
-    // read_file's identifying detail is the range, not just the name.
-    if tool_name == "read_file" {
+    // Read's identifying detail is the range, not just the name.
+    if tool_name == "Read" {
         let mut out = match obj.get("path").and_then(|v| v.as_str()) {
             Some(p) => path_label(p),
             None => String::new(),
@@ -161,7 +167,7 @@ pub(super) fn args_label(
             out.push_str(&format!(" from L{}", offset + 1));
         }
         if let Some(end) = limit
-            .filter(|l| Some(*l) != default_number("read_file", "limit"))
+            .filter(|l| Some(*l) != default_number("Read", "limit"))
             .map(|l| offset + l)
         {
             out.push_str(&format!(" to L{end}"));
@@ -322,5 +328,109 @@ pub(super) fn fmt_ms(ms: u64) -> String {
         format!("{}s", ms / 1_000)
     } else {
         format!("{ms}ms")
+    }
+}
+
+#[cfg(test)]
+mod wire_face_tests {
+    use super::args_label;
+    use serde_json::json;
+    use std::path::Path;
+
+    fn label(tool: &str, args: serde_json::Value) -> String {
+        args_label(tool, &args, 120, Path::new("/tmp"))
+    }
+
+    /// protects: the `Edit` payload keys (`old_string`/`new_string`/`content`/
+    /// `edits`/`patch`) never inline — the diff block or the fold shows them.
+    /// fails_when: a replacement body leaks `old_string=…` onto the row.
+    #[test]
+    fn edit_payload_never_inlines() {
+        let out = label(
+            "Edit",
+            json!({
+                "path": "src/main.rs",
+                "mode": "replace",
+                "old_string": "fn main() {}",
+                "new_string": "fn main() { run(); }",
+                "purpose": "wire the entry point",
+            }),
+        );
+        assert!(!out.contains("old_string"), "{out}");
+        assert!(!out.contains("new_string"), "{out}");
+        assert!(out.contains("main.rs"), "{out}");
+        assert!(
+            out.trim_end().ends_with("purpose wire the entry point"),
+            "{out}"
+        );
+
+        let batch = label(
+            "Edit",
+            json!({
+                "path": "a.rs",
+                "mode": "replace",
+                "edits": [{"old_text": "a", "new_text": "b"}],
+            }),
+        );
+        assert!(!batch.contains("edits"), "{batch}");
+        assert!(!batch.contains("old_text"), "{batch}");
+    }
+
+    /// protects: `mode` only spends the row when it is a choice — `replace`
+    /// is the schema default and vanishes; `write`/`patch` identify the call.
+    /// fails_when: `mode=replace` decorates every replace row.
+    #[test]
+    fn edit_mode_only_shows_when_it_is_a_choice() {
+        let replace = label(
+            "Edit",
+            json!({"path": "a.rs", "mode": "replace", "purpose": "p"}),
+        );
+        assert!(!replace.contains("mode="), "{replace}");
+        let write = label(
+            "Edit",
+            json!({"path": "a.rs", "mode": "write", "content": "x", "purpose": "p"}),
+        );
+        assert!(write.contains("mode=write"), "{write}");
+    }
+
+    /// protects: `Read`'s identifying detail is the window, spelled in lines
+    /// (`from L101`), with the default page (top, 2000 lines) dropped.
+    /// fails_when: a paged read shows `offset=100`-style machine numbers.
+    #[test]
+    fn read_window_spells_lines_and_drops_defaults() {
+        let paged = label(
+            "Read",
+            json!({"path": "/tmp/x.rs", "offset": 100, "limit": 50}),
+        );
+        assert!(paged.contains("x.rs"), "{paged}");
+        assert!(paged.contains("from L101"), "{paged}");
+        assert!(paged.contains("to L150"), "{paged}");
+
+        let top = label("Read", json!({"path": "/tmp/x.rs", "limit": 2000}));
+        assert!(!top.contains("from L"), "{top}");
+        assert!(!top.contains("to L"), "{top}");
+
+        let short = label("Read", json!({"path": "/tmp/x.rs", "limit": 10}));
+        assert!(short.contains("to L10"), "{short}");
+    }
+
+    /// protects: `Shell` knobs at their schema default vanish — the command
+    /// leads bare, and `background=false`/`timeout_ms=120000`/the workspace
+    /// `working_dir` add nothing. fails_when: default knobs decorate the row.
+    #[test]
+    fn shell_default_knobs_vanish() {
+        let out = label(
+            "Shell",
+            json!({
+                "command": "cargo test",
+                "background": false,
+                "timeout_ms": 120000,
+                "working_dir": "/tmp",
+            }),
+        );
+        assert!(out.starts_with("cargo test"), "{out}");
+        assert!(!out.contains("background"), "{out}");
+        assert!(!out.contains("timeout"), "{out}");
+        assert!(!out.contains("working_dir"), "{out}");
     }
 }

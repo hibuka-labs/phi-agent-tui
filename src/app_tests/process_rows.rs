@@ -32,13 +32,13 @@ fn app_hide_both(tools: &'static [&'static str]) -> App {
 /// shows, or the label drifts. no_claim: the draw itself (render_tests).
 #[test]
 fn hidden_calls_keep_rows_but_only_the_conclusion_shows() {
-    let mut app = app_hide_calls(&["read_file"]);
+    let mut app = app_hide_calls(&["Read"]);
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "read_file",
+        "Read",
         r#"{"path":"/a/b.rs"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(
-        "read_file",
+        "Read",
         "File: /a/b.rs (lines 1-29 of 29)\n     1|x",
     )));
     let rows = &app.transcript.output;
@@ -57,7 +57,7 @@ fn hidden_calls_keep_rows_but_only_the_conclusion_shows() {
 /// unknown tool's rows silently disappear from the default view.
 #[test]
 fn unlisted_tools_stay_whole() {
-    let mut app = app_hide_calls(&["read_file"]);
+    let mut app = app_hide_calls(&["Read"]);
     app.handle_event(TuiEvent::Runtime(tool_started_with(
         "some_plugin_from_the_socket",
         r#"{"x":1}"#,
@@ -73,29 +73,29 @@ fn unlisted_tools_stay_whole() {
 }
 
 /// protects: writes and executions never fold (the taxonomy's 写, incl.
-/// execute_command's command text) and a denied call stays loud — a call
+/// Shell's command text) and a denied call stays loud — a call
 /// with no conclusion is the one most worth showing (design §3.4).
 /// fails_when: a command's text or a denial row drops behind the filter.
 #[test]
 fn writes_and_denials_stay_visible() {
-    let mut app = app_hide_calls(&["read_file"]);
+    let mut app = app_hide_calls(&["Read"]);
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "execute_command",
+        "Shell",
         r#"{"command":"cargo test"}"#,
     )));
-    app.handle_event(TuiEvent::Runtime(tool_finished("execute_command", false)));
+    app.handle_event(TuiEvent::Runtime(tool_finished("Shell", false)));
     assert!(
         app.transcript.output[0].text.contains("cargo test"),
         "the command text is the row"
     );
     assert!(!app.transcript.output[0].process);
 
-    let mut app = app_hide_calls(&["read_file"]);
+    let mut app = app_hide_calls(&["Read"]);
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "read_file",
+        "Read",
         r#"{"path":"a.rs"}"#,
     )));
-    app.handle_event(TuiEvent::Runtime(tool_finished("read_file", true)));
+    app.handle_event(TuiEvent::Runtime(tool_finished("Read", true)));
     let denial = app
         .transcript
         .output
@@ -123,13 +123,13 @@ fn call_and_result_switches_are_independent() {
         "the dispatch conclusion stands"
     );
 
-    let mut app = app_hide_both(&["read_file"]);
+    let mut app = app_hide_both(&["Read"]);
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "read_file",
+        "Read",
         r#"{"path":"/a/b.rs"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(
-        "read_file",
+        "Read",
         "File: /a/b.rs (lines 1-29 of 29)\n     1|x",
     )));
     let rows = &app.transcript.output;
@@ -145,12 +145,12 @@ fn call_and_result_switches_are_independent() {
 /// the filter.
 #[test]
 fn denials_of_hidden_tools_stay_loud() {
-    let mut app = app_hide_both(&["read_file"]);
+    let mut app = app_hide_both(&["Read"]);
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "read_file",
+        "Read",
         r#"{"path":"a.rs"}"#,
     )));
-    app.handle_event(TuiEvent::Runtime(tool_finished("read_file", true)));
+    app.handle_event(TuiEvent::Runtime(tool_finished("Read", true)));
     let denial = app
         .transcript
         .output
@@ -165,7 +165,7 @@ fn denials_of_hidden_tools_stay_loud() {
 /// is unreachable or stuck.
 #[test]
 fn audit_view_flips() {
-    let mut app = app_hide_calls(&["read_file"]);
+    let mut app = app_hide_calls(&["Read"]);
     assert!(!app.audit_view);
     app.audit_view = true;
     assert!(app.audit_view);
@@ -177,10 +177,10 @@ fn audit_view_flips() {
 #[test]
 fn child_transcripts_follow_the_same_display_rules() {
     use phi_agent::{RuntimeEvent, SessionId};
-    let mut app = app_hide_calls(&["read_file"]);
+    let mut app = app_hide_calls(&["Read"]);
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "read_file".to_string(),
+        tool_name: "Read".to_string(),
         args_json: r#"{"path":"/a/b.rs"}"#.to_string(),
         agent_id: Some("child".to_string()),
         trace_id: None,

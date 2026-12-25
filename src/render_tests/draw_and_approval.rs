@@ -58,7 +58,7 @@ fn draw_with_pending_approval_popup() {
     let (tx, _rx) = tokio::sync::oneshot::channel();
     app.approval_queue.push_back(crate::approval::ApprovalItem {
         request: phi_agent::ApprovalRequest {
-            title: "write_file".into(),
+            title: "Edit".into(),
             message: "Write file: src/lib.rs".into(),
             action_key: None,
             risk_level: phi_agent::RiskLevel::Destructive,
@@ -78,7 +78,7 @@ fn snapshot_text_captures_layout_and_popup() {
     let (tx, _rx) = tokio::sync::oneshot::channel();
     app.approval_queue.push_back(crate::approval::ApprovalItem {
         request: phi_agent::ApprovalRequest {
-            title: "write_file".into(),
+            title: "Edit".into(),
             message: "Write file: src/lib.rs".into(),
             action_key: None,
             risk_level: phi_agent::RiskLevel::Sensitive,
@@ -106,7 +106,7 @@ fn approval_popup_shows_sub_agent_source() {
     let (tx, _rx) = tokio::sync::oneshot::channel();
     app.approval_queue.push_back(crate::approval::ApprovalItem {
         request: phi_agent::ApprovalRequest {
-            title: "write_file".into(),
+            title: "Edit".into(),
             message: "Write file: src/lib.rs".into(),
             action_key: None,
             risk_level: phi_agent::RiskLevel::Sensitive,
@@ -132,7 +132,7 @@ fn approval_popup_without_source_renders_unchanged() {
     let (tx, _rx) = tokio::sync::oneshot::channel();
     app.approval_queue.push_back(crate::approval::ApprovalItem {
         request: phi_agent::ApprovalRequest {
-            title: "write_file".into(),
+            title: "Edit".into(),
             message: "Write file: src/lib.rs".into(),
             action_key: None,
             risk_level: phi_agent::RiskLevel::Sensitive,
@@ -153,7 +153,7 @@ fn push_approval_with_message(app: &mut App, message: String) {
     let (tx, _rx) = tokio::sync::oneshot::channel();
     app.approval_queue.push_back(crate::approval::ApprovalItem {
         request: phi_agent::ApprovalRequest {
-            title: "write_file".into(),
+            title: "Edit".into(),
             message,
             action_key: None,
             risk_level: phi_agent::RiskLevel::Destructive,
@@ -204,7 +204,7 @@ fn approval_popup_sizes_to_a_small_request() {
     push_approval_with_message(&mut app, "Write file: src/lib.rs".into());
     let text = snapshot_text(&mut app, 100, 40);
     assert!(text.contains("[y] allow once"), "legend missing:\n{text}");
-    assert!(text.contains("write_file"), "title missing:\n{text}");
+    assert!(text.contains("Edit"), "title missing:\n{text}");
 }
 
 #[test]

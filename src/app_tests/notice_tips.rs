@@ -25,7 +25,7 @@ fn notice_warning_renders_persistent_error_line() {
     let mut app = App::new();
     // Mid-turn precondition: only then is "does not settle the turn"
     // observable — Idle→Idle proves nothing.
-    app.handle_event(TuiEvent::Runtime(tool_started("execute_command")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
     assert!(
         matches!(app.status, AgentStatus::Running { .. }),
         "precondition: mid-turn"
@@ -72,10 +72,10 @@ fn notice_warning_renders_persistent_error_line() {
 #[test]
 fn notice_attention_renders_amber_not_red() {
     let mut app = App::new();
-    app.handle_event(TuiEvent::Runtime(tool_started("execute_command")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
     app.handle_event(TuiEvent::Runtime(notice(
         phi_agent::NoticeKind::Attention,
-        "tool:execute_command",
+        "tool:Shell",
         "task bg_x is waiting for input (confirm): Continue? [Y/n]",
     )));
 
@@ -142,7 +142,7 @@ fn notice_progress_updates_live_progress() {
     let mut app = App::new();
     // live_progress renders only in the Running/ToolCall phase — same as
     // tool Progress (existing semantics, see progress_updates_and_clears…).
-    app.handle_event(TuiEvent::Runtime(tool_started("execute_command")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
     app.handle_event(TuiEvent::Runtime(notice(
         phi_agent::NoticeKind::Progress,
         "compactor",
@@ -207,7 +207,8 @@ fn churn_episodes_render_inline_and_count_the_status_badge() {
         app.status_line()
     );
 
-    let episode = "⚠ churn: read_file spun 2× with no new result — act on what you have instead of repeating it";
+    let episode =
+        "⚠ churn: Read spun 2× with no new result — act on what you have instead of repeating it";
     app.handle_event(TuiEvent::Runtime(notice(
         phi_agent::NoticeKind::Attention,
         "⚠ churn",
@@ -221,7 +222,7 @@ fn churn_episodes_render_inline_and_count_the_status_badge() {
         "the episode wears the amber attention face"
     );
     assert!(
-        line.text.contains("⚠ churn: read_file spun 2×"),
+        line.text.contains("⚠ churn: Read spun 2×"),
         "the episode text renders without a doubled prefix, got: {}",
         line.text
     );
@@ -244,7 +245,7 @@ fn churn_episodes_render_inline_and_count_the_status_badge() {
 
     app.handle_event(TuiEvent::Runtime(notice(
         phi_agent::NoticeKind::Attention,
-        "tool:execute_command",
+        "tool:Shell",
         "task bg_x is waiting for input (confirm): Continue? [Y/n]",
     )));
     assert!(
@@ -265,7 +266,7 @@ fn tips_rotate_once_per_settled_turn() {
     assert_eq!(app.current_tip().map(|t| t.text.as_str()), Some("one"));
 
     // A settled turn advances the rotation exactly once ...
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     app.handle_event(TuiEvent::TurnDone);
     assert_eq!(app.status, AgentStatus::Idle);
     assert_eq!(
@@ -283,9 +284,9 @@ fn tips_rotate_once_per_settled_turn() {
     );
 
     // Round-robin wraps without repeats within a pass.
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     app.handle_event(TuiEvent::TurnDone);
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     app.handle_event(TuiEvent::TurnDone);
     assert_eq!(
         app.current_tip().map(|t| t.text.as_str()),
@@ -302,7 +303,7 @@ fn tip_visible_idle_and_after_activity_threshold() {
     assert!(app.tip_visible());
 
     // A fresh active stretch hides it until the threshold ...
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     assert!(app.is_active());
     assert!(!app.tip_visible());
 

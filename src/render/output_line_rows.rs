@@ -9,6 +9,15 @@
 
 use super::*;
 
+/// CC-style diff bands: dark, self-contrasting shades that read on both
+/// color schemes (the band supplies the contrast, not the terminal bg).
+const DIFF_ADD_BG: Color = Color::Rgb(0x23, 0x4d, 0x23);
+const DIFF_DEL_BG: Color = Color::Rgb(0x5c, 0x21, 0x21);
+/// Near-white body text on a dark diff band.
+const DIFF_BAND_FG: Color = Color::Rgb(0xe6, 0xe6, 0xe6);
+/// The block hangs under the call row at the caption's indent (CC's nesting).
+const DIFF_INDENT: &str = "  ";
+
 /// One content visual row: the styled row, its plain-text twin (copy and
 /// the visual map read it), and the soft-wrap seam it joins the previous row
 /// with.
@@ -66,7 +75,7 @@ pub(super) fn content_rows(
     // Diff detail: render the invocation line, then expand the diff block.
     if let Some(ref detail) = line.detail {
         match detail {
-            phi_tui::lines::LineDetail::Diff { path, hunks } => {
+            phi_tui::lines::LineDetail::Diff { hunks, .. } => {
                 // Invocation line: same composed tool row as everywhere
                 // else (state glyph + name + grey args), plus the purpose's
                 // caption row when the body carries one.
@@ -84,17 +93,47 @@ pub(super) fn content_rows(
                     out.push(ContentRow::broken(caption, text));
                 }
 
-                // Diff header: "┌─ path"
-                let header_text = format!("┌─ {path}");
-                let header_line = Line::from(Span::styled(
-                    header_text.clone(),
-                    Style::default().fg(theme.faint),
+                // CC-style body: one counts summary row, then number+sign
+                // rows. The block hangs indented under the call row (same
+                // 2 cols as the purpose caption), add/del rows wear
+                // full-bleed dark bands, and the summary speaks only the
+                // sides that exist (`Added 2 lines`, never `removed 0`).
+                // No box chrome — the path rides the invocation and result
+                // rows.
+                let add_count = hunks
+                    .iter()
+                    .flat_map(|h| &h.lines)
+                    .filter(|l| l.kind == phi_tui::lines::DiffLineKind::Add)
+                    .count();
+                let del_count = hunks
+                    .iter()
+                    .flat_map(|h| &h.lines)
+                    .filter(|l| l.kind == phi_tui::lines::DiffLineKind::Del)
+                    .count();
+                let mut counts: Vec<String> = Vec::new();
+                if add_count > 0 {
+                    counts.push(format!(
+                        "Added {add_count} line{}",
+                        if add_count == 1 { "" } else { "s" }
+                    ));
+                }
+                if del_count > 0 {
+                    counts.push(format!(
+                        "removed {del_count} line{}",
+                        if del_count == 1 { "" } else { "s" }
+                    ));
+                }
+                let summary_text = format!("{DIFF_INDENT}{}", counts.join(", "));
+                out.push(ContentRow::broken(
+                    Line::from(Span::styled(
+                        summary_text.clone(),
+                        Style::default().fg(theme.faint),
+                    )),
+                    summary_text,
                 ));
-                out.push(ContentRow::broken(header_line, header_text));
 
-                // Hunk lines
-                let wrap_w = ctx.width.saturating_sub(8).max(20);
-                // Compute max line number width for alignment
+                // Line-number column: one shared width, del/context show the
+                // old number, adds the new (CC's interleave).
                 let max_line = hunks
                     .iter()
                     .flat_map(|h| h.lines.iter())
@@ -103,47 +142,101 @@ pub(super) fn content_rows(
                     .max()
                     .unwrap_or(1);
                 let num_w = format!("{max_line}").len();
+                let text_w = ctx
+                    .width
+                    .saturating_sub(DIFF_INDENT.len() + num_w + 3)
+                    .max(8);
 
-                for hunk in hunks {
-                    // Hunk header: "@@ -a,b +c,d @@"
-                    let hunk_text = format!("│ {:>num_w$} {}", "", hunk.header);
-                    let hunk_line = Line::from(Span::styled(
-                        hunk_text.clone(),
-                        Style::default().fg(Color::Cyan),
-                    ));
-                    out.push(ContentRow::broken(hunk_line, hunk_text));
-
+                for (hi, hunk) in hunks.iter().enumerate() {
+                    if hi > 0 {
+                        // Non-contiguous change regions get CC's gap marker
+                        // instead of running together.
+                        let gap = format!("{DIFF_INDENT}...");
+                        out.push(ContentRow::broken(
+                            Line::from(Span::styled(gap.clone(), Style::default().fg(theme.faint))),
+                            gap,
+                        ));
+                    }
                     for dl in &hunk.lines {
-                        let (sign, color) = match dl.kind {
-                            phi_tui::lines::DiffLineKind::Add => ("+", Color::Green),
-                            phi_tui::lines::DiffLineKind::Del => ("-", Color::Red),
-                            phi_tui::lines::DiffLineKind::Context => (" ", theme.faint),
+                        let (sign, band) = match dl.kind {
+                            phi_tui::lines::DiffLineKind::Add => ("+", Some(DIFF_ADD_BG)),
+                            phi_tui::lines::DiffLineKind::Del => ("-", Some(DIFF_DEL_BG)),
+                            phi_tui::lines::DiffLineKind::Context => (" ", None),
                         };
-                        // Line number: prefer old_line for context/del, new_line for add
+                        // The column follows the file as it stands after the
+                        // edit (CC's convention): adds and context show the
+                        // new number, dels their old one.
                         let line_num = match dl.kind {
-                            phi_tui::lines::DiffLineKind::Add => dl.new_line,
                             phi_tui::lines::DiffLineKind::Del => dl.old_line,
-                            phi_tui::lines::DiffLineKind::Context => dl.old_line,
+                            phi_tui::lines::DiffLineKind::Add
+                            | phi_tui::lines::DiffLineKind::Context => dl.new_line.or(dl.old_line),
                         };
                         let num_str = match line_num {
                             Some(n) => format!("{n:>num_w$}"),
                             None => " ".repeat(num_w),
                         };
-                        // Wrap long lines, indent continuations
-                        let full = format!("│ {num_str} {sign} {}", dl.text);
-                        let cont_prefix = format!("│ {} {sign} ", " ".repeat(num_w));
-                        let wrapped = wrap(&full, wrap_w + 8);
-                        for (wi, wline) in wrapped.iter().enumerate() {
-                            let display = if wi == 0 {
-                                wline.clone()
-                            } else {
-                                format!("{cont_prefix}{wline}")
+                        // Content spans: syntax tokens over the row's base
+                        // style — band fg + bg on add/del, faint on context.
+                        let base = match band {
+                            Some(bg) => Style::default().fg(DIFF_BAND_FG).bg(bg),
+                            None => Style::default().fg(theme.faint),
+                        };
+                        let mut spans: Vec<Span> = Vec::new();
+                        let mut pos = 0usize;
+                        for (r, kind) in &dl.tokens {
+                            if r.end > dl.text.len() || r.start < pos {
+                                continue; // stale ranges never panic the draw
+                            }
+                            if r.start > pos {
+                                spans.push(Span::styled(dl.text[pos..r.start].to_string(), base));
+                            }
+                            let style = match theme.syntax_color(*kind) {
+                                Some(fg) => base.fg(fg),
+                                None => base,
                             };
-                            let styled = Line::from(Span::styled(
-                                display.clone(),
-                                Style::default().fg(color),
-                            ));
-                            out.push(ContentRow::broken(styled, display));
+                            spans.push(Span::styled(dl.text[r.clone()].to_string(), style));
+                            pos = r.end;
+                        }
+                        if pos < dl.text.len() {
+                            spans.push(Span::styled(dl.text[pos..].to_string(), base));
+                        }
+                        if spans.is_empty() {
+                            spans.push(Span::styled(String::new(), base));
+                        }
+                        // Wrap only the payload (span-aware); the number/sign
+                        // gutter leads the first row and indents continuations.
+                        let wrapped = phi_tui::wrap::wrap_line_rows(Line::from(spans), text_w);
+                        for (wi, (seg, seam)) in wrapped.iter().enumerate() {
+                            let gutter = if wi == 0 {
+                                format!("{DIFF_INDENT}{num_str} {sign} ")
+                            } else {
+                                format!("{DIFF_INDENT}{} {sign} ", " ".repeat(num_w))
+                            };
+                            let display = format!("{gutter}{}", line_plain_text(seg));
+                            let mut styled_spans = vec![Span::styled(gutter, base)];
+                            styled_spans.extend(seg.iter().cloned());
+                            if let Some(bg) = band {
+                                // Full-bleed band: content and padding both
+                                // carry the bg so the row reads as a band.
+                                let pad = ctx
+                                    .width
+                                    .saturating_sub(phi_tui::width::str_width(&display));
+                                if pad > 0 {
+                                    styled_spans.push(Span::styled(
+                                        " ".repeat(pad),
+                                        Style::default().bg(bg),
+                                    ));
+                                }
+                            }
+                            out.push(ContentRow {
+                                styled: Line::from(styled_spans),
+                                text: display,
+                                seam: if wi == 0 {
+                                    phi_tui::visual::Seam::Break
+                                } else {
+                                    *seam
+                                },
+                            });
                         }
                     }
                 }

@@ -34,10 +34,10 @@ fn liveness_app() -> App {
     let mut app = App::new();
     app.push_system("start");
     app.handle_event(TuiEvent::Runtime(started(
-        "edit_file",
+        "Edit",
         serde_json::json!({"path": "a.rs"}),
     )));
-    app.handle_event(TuiEvent::Runtime(finished("edit_file", "done", false)));
+    app.handle_event(TuiEvent::Runtime(finished("Edit", "done", false)));
     app.handle_event(TuiEvent::Runtime(started(
         "Memory",
         serde_json::json!({"key": "stale"}),
@@ -66,11 +66,11 @@ fn name_run(runs: &[(String, ratatui::style::Color)], needle: &str) -> ratatui::
 #[test]
 fn settled_rows_recede_and_running_rows_stay_lit() {
     let mut app = liveness_app();
-    let settled = snapshot_row_colors(&mut app, 110, 24, "edit_file");
+    let settled = snapshot_row_colors(&mut app, 110, 24, "Edit");
     let denied = snapshot_row_colors(&mut app, 110, 24, "Memory");
     let running = snapshot_row_colors(&mut app, 110, 24, "ListFiles");
     assert_eq!(
-        name_run(&settled, "edit_file"),
+        name_run(&settled, "Edit"),
         ratatui::style::Color::Reset,
         "settled drops the running hue: {settled:?}"
     );
@@ -132,7 +132,7 @@ fn a_long_command_stays_one_row_and_keeps_both_ends() {
             .join(" && "),
     );
     app.transcript.push(OutputLine {
-        text: format!("* execute_command  {cmd}"),
+        text: format!("* Shell  {cmd}"),
         kind: LineKind::Tool,
         tool_state: Some(ToolState::Done),
         process: false,
@@ -141,7 +141,7 @@ fn a_long_command_stays_one_row_and_keeps_both_ends() {
     let text = snapshot_text(&mut app, 200, 24);
     let row = text
         .lines()
-        .find(|l| l.contains("execute_command"))
+        .find(|l| l.contains("Shell"))
         .expect("call row missing");
     assert!(row.contains("cd /repo &&"), "head kept: {row}");
     assert!(row.contains("| wc -l"), "verdict tail kept: {row}");
@@ -166,7 +166,7 @@ fn purpose_rides_its_own_row_under_the_call() {
     let mut app = App::new();
     app.push_system("start");
     app.handle_event(TuiEvent::Runtime(started(
-        "execute_command",
+        "Shell",
         serde_json::json!({
             "command": "grep -rn Pigear /Users | cut -c1-160",
             "purpose": "定位后端上传三个命令的处理类",
@@ -176,7 +176,7 @@ fn purpose_rides_its_own_row_under_the_call() {
     let lines: Vec<&str> = text.lines().collect();
     let i = lines
         .iter()
-        .position(|l| l.contains("execute_command"))
+        .position(|l| l.contains("Shell"))
         .expect("call row missing");
     assert!(
         !lines[i].contains("purpose"),

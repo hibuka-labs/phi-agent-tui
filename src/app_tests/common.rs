@@ -178,7 +178,7 @@ pub(super) fn pending_approval(app: &mut App) {
     let (tx, _rx) = tokio::sync::oneshot::channel();
     app.approval_queue.push_back(ApprovalItem {
         request: ApprovalRequest {
-            title: "write_file".to_string(),
+            title: "Edit".to_string(),
             message: "Write file: src/lib.rs".to_string(),
             action_key: None,
             risk_level: phi_agent::RiskLevel::Sensitive,

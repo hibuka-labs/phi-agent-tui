@@ -469,18 +469,24 @@ fn chrome_rows_paint_at_the_quiet_grey_on_the_glass() {
     );
 }
 
+/// protects: the diff block renders CC-style — indented under the call row
+/// like the purpose caption (2 cols), an `Added N lines, removed M lines`
+/// summary row, then number+sign rows (`2 - …` / `2 + …`); the box chrome
+/// (`┌─` header, `@@` hunk rows) is retired. fails_when: the block loses its
+/// indent/summary row or grows box decoration again.
 #[test]
 fn snapshot_shows_diff_block() {
     let mut app = App::new();
     let args = serde_json::json!({
         "path": "src/main.rs",
-        "edits": [
-            { "old_text": "fn main() {\n    println!(\"hello\");\n}", "new_text": "fn main() {\n    println!(\"world\");\n}" }
-        ]
+        "mode": "replace",
+        "old_string": "fn main() {\n    println!(\"hello\");\n}",
+        "new_string": "fn main() {\n    println!(\"world\");\n}",
+        "purpose": "greet the world",
     });
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "edit_file".to_string(),
+        tool_name: "Edit".to_string(),
         args_json: args.to_string(),
         agent_id: None,
         trace_id: None,
@@ -488,11 +494,242 @@ fn snapshot_shows_diff_block() {
 
     let text = snapshot_text(&mut app, 100, 40);
     assert!(
-        text.contains("┌─ src/main.rs"),
-        "diff header missing:\n{text}"
+        text.contains("  Added 1 line, removed 1 line"),
+        "summary row missing or un-indented:\n{text}"
     );
-    assert!(text.contains("@@"), "hunk header missing:\n{text}");
-    assert!(text.contains("println"), "diff content missing:\n{text}");
-    // Verify line numbers are present (hunk header has "1,3")
-    assert!(text.contains("-1,3"), "line numbers missing:\n{text}");
+    assert!(!text.contains("┌─"), "box chrome retired:\n{text}");
+    assert!(!text.contains("@@"), "hunk headers retired:\n{text}");
+    assert!(
+        text.contains("  2 -     println!(\"hello\");"),
+        "del row missing or un-indented:\n{text}"
+    );
+    assert!(
+        text.contains("  2 +     println!(\"world\");"),
+        "add row missing or un-indented:\n{text}"
+    );
+    assert!(
+        text.contains("  1   fn main() {"),
+        "context row missing or un-indented:\n{text}"
+    );
+}
+
+/// protects: the summary speaks CC's wording — only the sides that exist
+/// (`Added 2 lines`, never `removed 0 lines`). fails_when: a zero side shows.
+#[test]
+fn diff_summary_omits_the_zero_side() {
+    let mut app = App::new();
+    let args = serde_json::json!({
+        "path": "src/main.rs",
+        "mode": "replace",
+        "old_string": "fn main() {\n    x();\n}",
+        "new_string": "fn main() {\n    x();\n    y();\n    z();\n}",
+    });
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "Edit".to_string(),
+        args_json: args.to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+
+    let text = snapshot_text(&mut app, 100, 40);
+    assert!(text.contains("  Added 2 lines"), "adds counted:\n{text}");
+    assert!(!text.contains("removed"), "zero side omitted:\n{text}");
+}
+
+/// protects: two change regions inside one call get an elision row between
+/// them (CC's gap marker) instead of running together. fails_when: separate
+/// hunks read as one contiguous block.
+#[test]
+fn hunk_gap_wears_an_elision_row() {
+    let mut app = App::new();
+    let same = "same line\n".repeat(10);
+    let args = serde_json::json!({
+        "path": "src/main.rs",
+        "mode": "replace",
+        "old_string": format!("a1();\n{same}b1();"),
+        "new_string": format!("a2();\n{same}b2();"),
+    });
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "Edit".to_string(),
+        args_json: args.to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+
+    let text = snapshot_text(&mut app, 100, 40);
+    assert!(
+        text.contains("\n  ...\n"),
+        "an elision row separates the hunks:\n{text}"
+    );
+}
+
+/// protects: context rows display the NEW file's line number (CC's
+/// convention — the column follows the file as it stands after the edit).
+/// fails_when: the column shows the old number and jumps backwards past a
+/// size-changing edit.
+#[test]
+fn context_rows_show_the_new_file_number() {
+    let mut app = App::new();
+    let args = serde_json::json!({
+        "path": "x.py",
+        "mode": "replace",
+        "old_string": "c",
+        "new_string": "C\nC2",
+    });
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "Edit".to_string(),
+        args_json: args.to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
+        session_id: SessionId::new(1),
+        tool_name: "Edit".to_string(),
+        summary: "Successfully applied 1 edit(s) to x.py.".to_string(),
+        agent_id: None,
+        trace_id: None,
+        denied: false,
+        details: Some(serde_json::json!({
+            "edit_lines": [3],
+            "old_content": "a\nb\nc\nd\ne\n",
+            "new_content": "a\nb\nC\nC2\nd\ne\n",
+        })),
+    }));
+
+    let text = snapshot_text(&mut app, 100, 40);
+    // Context row "d" is old 4 / new 5 — the column follows the new file.
+    assert!(
+        text.contains("  5   d"),
+        "context shows the new number:\n{text}"
+    );
+    assert!(!text.contains("  4   d"), "and never the old one:\n{text}");
+}
+
+/// protects: syntax tokens tint diff rows — category colors over the band
+/// backgrounds (CC's palette: storage cyan, number purple …). fails_when:
+/// rows stay monochrome, or a token color eats the band background.
+#[test]
+fn syntax_tokens_tint_the_band_rows() {
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new();
+    let args = serde_json::json!({
+        "path": "a.rs",
+        "mode": "replace",
+        "old_string": "    let x = 1;",
+        "new_string": "    let x = 2;",
+    });
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "Edit".to_string(),
+        args_json: args.to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
+        session_id: SessionId::new(1),
+        tool_name: "Edit".to_string(),
+        summary: "Successfully applied 1 edit(s) to a.rs.".to_string(),
+        agent_id: None,
+        trace_id: None,
+        denied: false,
+        details: Some(serde_json::json!({
+            "edit_lines": [2],
+            "old_content": "fn a() {\n    let x = 1;\n}\n",
+            "new_content": "fn a() {\n    let x = 2;\n}\n",
+        })),
+    }));
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    let buf = terminal.backend().buffer();
+    let theme = app.theme();
+
+    // First "let" is on the del row: storage tint over the red band.
+    let kw = cell_style_for(buf, 100, "let").expect("keyword on screen");
+    assert_eq!(kw.fg, Some(theme.syntax.storage), "storage keyword tint");
+    assert_eq!(
+        kw.bg,
+        Some(Color::Rgb(0x5c, 0x21, 0x21)),
+        "the del band survives under the token"
+    );
+    // "2;" sits on the add row: number tint over the green band.
+    let num = cell_style_for(buf, 100, "2;").expect("number on screen");
+    assert_eq!(num.fg, Some(theme.syntax.number), "number tint");
+    assert_eq!(
+        num.bg,
+        Some(Color::Rgb(0x23, 0x4d, 0x23)),
+        "the add band survives under the token"
+    );
+}
+
+/// protects: the add/del rows wear full-bleed background bands (CC's diff
+/// look) — a dark green band under `+` rows, a dark red band under `-` rows,
+/// each reaching the window edge so the eye reads a band, not a colored
+/// word. fails_when: the band covers only the text, or any band color drifts.
+#[test]
+fn diff_rows_wear_full_bleed_add_del_bands() {
+    let backend = TestBackend::new(100, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new();
+    let args = serde_json::json!({
+        "path": "src/main.rs",
+        "mode": "replace",
+        "old_string": "fn main() {\n    println!(\"hello\");\n}",
+        "new_string": "fn main() {\n    println!(\"world\");\n}",
+        "purpose": "greet the world",
+    });
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "Edit".to_string(),
+        args_json: args.to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    let buf = terminal.backend().buffer();
+
+    let add = cell_style_for(buf, 100, "println!(\"world\")").expect("add row on screen");
+    assert_eq!(
+        add.bg,
+        Some(Color::Rgb(0x23, 0x4d, 0x23)),
+        "add rows wear the green band"
+    );
+    let del = cell_style_for(buf, 100, "println!(\"hello\")").expect("del row on screen");
+    assert_eq!(
+        del.bg,
+        Some(Color::Rgb(0x5c, 0x21, 0x21)),
+        "del rows wear the red band"
+    );
+    // Full-bleed: the band reaches the window's last column on both rows.
+    for (needle, bg) in [
+        ("println!(\"world\")", Some(Color::Rgb(0x23, 0x4d, 0x23))),
+        ("println!(\"hello\")", Some(Color::Rgb(0x5c, 0x21, 0x21))),
+    ] {
+        let tail = row_tail_bg(buf, 100, needle).expect("band row on screen");
+        assert_eq!(tail, bg, "band must reach the window edge: {needle}");
+    }
+    // Context rows stay un-banded (a bare default bg counts as none).
+    let context = cell_style_for(buf, 100, "fn main() {").expect("context row on screen");
+    assert!(
+        matches!(context.bg, None | Some(Color::Reset)),
+        "context rows carry no band: {context:?}"
+    );
+}
+
+/// The background of the last cell of the row containing `needle` — the
+/// full-bleed probe (`cell_style_for` alone reads the needle's own cell).
+fn row_tail_bg(buf: &Buffer, width: usize, needle: &str) -> Option<Option<Color>> {
+    let area = buf.area;
+    for y in 0..area.height as usize {
+        let mut row = String::new();
+        for x in 0..width {
+            row.push_str(buf.content()[y * width + x].symbol());
+        }
+        if row.contains(needle) {
+            return Some(buf.content()[y * width + width - 1].style().bg);
+        }
+    }
+    None
 }

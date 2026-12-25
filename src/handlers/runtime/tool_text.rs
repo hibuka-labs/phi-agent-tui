@@ -7,6 +7,7 @@ use phi_tui::wrap::one_line;
 
 use crate::theme::ShellToken;
 
+mod annotate;
 mod args_label;
 use args_label::{args_label, elide_middle, fmt_ms};
 
@@ -33,18 +34,20 @@ pub(super) fn notice_line(source: &str, text: &str) -> String {
 /// `None` when the call has no payload worth a block.
 ///
 /// Four shapes, and the split is deliberate (design §write):
-/// - `edit_file` → [`LineDetail::Diff`] — an edit is a *transformation*, and
-///   its evidence is never previewed away. Rendered in full, outside the
-///   preview ladder.
-/// - `write_file` → [`LineDetail::Folded`] holding the content being written.
-///   A create is an *artifact*, not a transformation: the useful facts are
-///   "what shape, how big", so it rides the preview ladder. If the call turns
-///   out to be an overwrite, [`crate::app::App::handle_runtime`] swaps this for a
-///   real old→new diff — an overwrite *is* a transformation.
-/// - `SpawnAgent` → [`LineDetail::Folded`] holding the task brief. Also an
+/// - `Edit` (replace) → [`LineDetail::Diff`] — an edit is a *transformation*,
+///   and its evidence is never previewed away. Rendered in full, outside the
+///   preview ladder. Two wire shapes feed the same engine: one
+///   `old_string`/`new_string` pair, or a batch `edits` array (each entry
+///   keeps its `edit_index` for the finish-side real line numbers).
+/// - `Edit` (write) → [`LineDetail::Folded`] holding the content being
+///   written. A create is an *artifact*, not a transformation: the useful
+///   facts are "what shape, how big", so it rides the preview ladder. If the
+///   call turns out to be an overwrite, [`crate::app::App::handle_runtime`]
+///   swaps this for a real old→new diff — an overwrite *is* a transformation.
+/// - `Agent` (spawn) → [`LineDetail::Folded`] holding the task brief. Also an
 ///   artifact (a briefing, not a change): the row keeps a gist of the head,
 ///   the brief rides the ladder, whole.
-/// - `execute_command` → [`LineDetail::Folded`] holding the command, but only
+/// - `Shell` → [`LineDetail::Folded`] holding the command, but only
 ///   when the row could not show it whole (`body` holds the flattened command
 ///   as the row rendered it; a command that fit needs no block). The row keeps
 ///   its one-line contract, the elided tail comes back at full expansion.
@@ -60,7 +63,7 @@ pub(super) fn build_tool_detail(
             return None;
         }
     };
-    // `SpawnAgent` → the task brief. An artifact like written content: what
+    // `Agent` spawn → the task brief. An artifact like written content: what
     // matters at a glance is "who, roughly what", so the invocation row keeps
     // the gist and the brief rides the preview ladder, whole.
     let is_spawn = tool_name == "SpawnAgent"
@@ -79,12 +82,12 @@ pub(super) fn build_tool_detail(
             meta_head,
         });
     }
-    // `execute_command` → the command pays back its elided tail. The row
-    // renders the command flattened and head-elided to the row budget; the
-    // fold marks that head *abbreviated* so full expansion restores the whole
-    // line. When the row already holds the command whole there is nothing to
-    // pay back and the block would only echo the row.
-    if tool_name == "execute_command" {
+    // `Shell` → the command pays back its elided tail. The row renders the
+    // command flattened and middle-elided to the row budget; the fold marks
+    // that head *abbreviated* so full expansion restores the whole line. When
+    // the row already holds the command whole there is nothing to pay back
+    // and the block would only echo the row.
+    if tool_name == "Shell" {
         let command = args.get("command").and_then(|v| v.as_str())?;
         let flat = command.split_whitespace().collect::<Vec<_>>().join(" ");
         if flat.is_empty() || body.contains(&flat) {
@@ -104,36 +107,65 @@ pub(super) fn build_tool_detail(
     };
 
     match tool_name {
-        "edit_file" => {
-            let edits = args.get("edits")?.as_array()?;
-            let mut all_hunks: Vec<DiffHunk> = Vec::new();
-            for (i, edit) in edits.iter().enumerate() {
-                let old_text = edit.get("old_text")?.as_str()?;
-                let new_text = edit.get("new_text")?.as_str()?;
-                all_hunks.extend(diff_to_hunks_indexed(old_text, new_text, 3, i));
+        "Edit" => {
+            let mode = args
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("replace");
+            match mode {
+                "replace" => {
+                    // Two wire shapes, one engine: a single
+                    // `old_string`/`new_string` pair, or a batch `edits` array
+                    // (`old_text`/`new_text` entries).
+                    let mut all_hunks: Vec<DiffHunk> = Vec::new();
+                    if let (Some(old), Some(new)) = (args.get("old_string"), args.get("new_string"))
+                    {
+                        let old_text = old.as_str().unwrap_or("");
+                        let new_text = new.as_str().unwrap_or("");
+                        if !old_text.is_empty() {
+                            let mut hunks = diff_to_hunks_indexed(old_text, new_text, 3, 0);
+                            annotate::annotate(&mut hunks, old_text, new_text, &path);
+                            all_hunks.extend(hunks);
+                        }
+                    } else if let Some(edits) = args.get("edits").and_then(|v| v.as_array()) {
+                        for (i, edit) in edits.iter().enumerate() {
+                            let old_text = edit.get("old_text")?.as_str()?;
+                            let new_text = edit.get("new_text")?.as_str()?;
+                            if old_text.is_empty() {
+                                continue;
+                            }
+                            let mut hunks = diff_to_hunks_indexed(old_text, new_text, 3, i);
+                            annotate::annotate(&mut hunks, old_text, new_text, &path);
+                            all_hunks.extend(hunks);
+                        }
+                    }
+                    if all_hunks.is_empty() {
+                        return None;
+                    }
+                    Some(LineDetail::Diff {
+                        path,
+                        hunks: all_hunks,
+                    })
+                }
+                "write" => {
+                    let content = args.get("content").and_then(|v| v.as_str())?;
+                    if content.is_empty() {
+                        return None;
+                    }
+                    Some(LineDetail::Folded {
+                        raw: content.to_string(),
+                        line_count: content.lines().count(),
+                        char_count: content.chars().count(),
+                        duration_secs: None,
+                        // The meta row is the invocation (`* Edit <path>`); it
+                        // says nothing about the content, so the body owns every row.
+                        meta_head: MetaHead::None,
+                    })
+                }
+                // `patch` is one V4A body touching N files — no single-file
+                // block to stage. The result head carries the per-file facts.
+                _ => None,
             }
-            if all_hunks.is_empty() {
-                return None;
-            }
-            Some(LineDetail::Diff {
-                path,
-                hunks: all_hunks,
-            })
-        }
-        "write_file" => {
-            let content = args.get("content").and_then(|v| v.as_str())?;
-            if content.is_empty() {
-                return None;
-            }
-            Some(LineDetail::Folded {
-                raw: content.to_string(),
-                line_count: content.lines().count(),
-                char_count: content.chars().count(),
-                duration_secs: None,
-                // The meta row is the invocation (`* write_file <path>`); it
-                // says nothing about the content, so the body owns every row.
-                meta_head: MetaHead::None,
-            })
         }
         _ => None,
     }
@@ -170,7 +202,7 @@ pub(super) fn result_head_label(head: &str) -> Option<String> {
 /// `max_cols` is the terminal width the row may fill; the argument label is
 /// budgeted to the columns left after the `* {prefix}{tool_name}  ` gutter so
 /// a lone `command` uses the space the row actually has.
-pub(super) fn tool_invocation_text(
+pub(crate) fn tool_invocation_text(
     tool_name: &str,
     args_json: &str,
     prefix: &str,
@@ -234,11 +266,11 @@ pub(super) fn strip_rtk_note(summary: &str, args_json: &str) -> Option<(String, 
     Some((rewritten.to_string(), body.to_string()))
 }
 
-/// Redraw an `execute_command` invocation row for the command rtk actually ran.
+/// Redraw a `Shell` invocation row for the command rtk actually ran.
 ///
 /// Same projection as `ActionStarted` (`tool_invocation_text` +
 /// `build_tool_detail`), with `command` replaced by the rewritten form, so the
-/// row reads `* execute_command  rtk …`. Returns the row text and the block to
+/// row reads `* Shell  rtk …`. Returns the row text and the block to
 /// re-attach, or `None` when `args_json` is not a shell call carrying a
 /// `command` — nothing to swap.
 pub(super) fn rewritten_shell_invocation(
@@ -258,14 +290,8 @@ pub(super) fn rewritten_shell_invocation(
         serde_json::Value::String(rewritten.to_string()),
     );
     let args_json = serde_json::to_string(&args).ok()?;
-    let body = tool_invocation_text(
-        "execute_command",
-        &args_json,
-        prefix,
-        max_cols,
-        workspace_root,
-    );
-    let detail = build_tool_detail("execute_command", &args_json, &body);
+    let body = tool_invocation_text("Shell", &args_json, prefix, max_cols, workspace_root);
+    let detail = build_tool_detail("Shell", &args_json, &body);
     Some((format!("* {body}"), detail))
 }
 
@@ -396,7 +422,7 @@ pub(super) fn spawn_result_label(summary: &str) -> Option<String> {
     }
 }
 
-/// Human label for an `execute_command` background-start result.
+/// Human label for an `Shell` background-start result.
 ///
 /// The tool answers with structured JSON
 /// (`{"background":true,"task_id":…,"message":…}`), and the fact the row
@@ -426,7 +452,7 @@ pub(crate) fn agent_prefix(agent_id: Option<&str>) -> String {
 }
 
 /// The tool name a call row names: the first word after the `* ` marker and
-/// any `[agent] ` sub-agent prefix — `* [agent] execute_command  args` and the
+/// any `[agent] ` sub-agent prefix — `* [agent] Shell  args` and the
 /// spawn shorthand `* spawn_agent name - gist` both yield their tool name.
 fn row_tool_name(text: &str) -> &str {
     let body = text.strip_prefix("* ").unwrap_or(text);
@@ -439,13 +465,13 @@ fn row_tool_name(text: &str) -> &str {
 }
 
 /// Settle the invocation this result belongs to: refill its state, and for a
-/// `write_file` overwrite swap the staged written-content block for a real
+/// `Edit` overwrite swap the staged written-content block for a real
 /// old→new diff (an overwrite is a transformation, so it earns the same
 /// always-full diff treatment an edit gets).
 ///
 /// Pairing is by tool name, first-started wins. Parallel calls materialize
 /// together and finish in any order, so "the last running row" would settle
-/// the *wrong* call — both its state glyph and, for `write_file`, the diff
+/// the *wrong* call — both its state glyph and, for `Edit`, the diff
 /// swap. No call id travels on the events, so two same-name parallel calls
 /// still pair FIFO.
 ///
@@ -478,7 +504,7 @@ pub(super) fn settle_tool_call(
     // information: the call's block (the contiguous tool-row run around it)
     // is all one tool — a name repeated there echoes the rows above — and
     // no prose separates the call from where the result lands. A mixed block
-    // (parallel `execute_command` + `TaskOutput`) keeps the name on every
+    // (parallel `Shell` + `TaskOutput`) keeps the name on every
     // result: it is the only attribution the interleaved rows leave.
     let mut block_start = idx;
     while block_start > 0
@@ -509,12 +535,28 @@ pub(super) fn settle_tool_call(
     let inv = &mut output[idx];
     inv.tool_state = Some(settled);
 
-    // Overwrite is a transformation, so it earns a diff. The tool reports
-    // `write_mode` + `old_content`; the new content is what we staged on the
-    // line at `ActionStarted`.
     let Some(det) = details else {
         return (same_block, Some(idx));
     };
+    // A replace that reported both contents swaps its snippet diff for the
+    // real file diff — context rows and true old/new numbers (the same
+    // transformation-evidence treatment the overwrite below gets).
+    if let (Some(old), Some(new)) = (
+        det.get("old_content").and_then(|v| v.as_str()),
+        det.get("new_content").and_then(|v| v.as_str()),
+    ) {
+        if let Some(LineDetail::Diff { path, hunks: _ }) = inv.detail.clone() {
+            let mut fresh = diff_to_hunks(old, new, 3);
+            annotate::annotate(&mut fresh, old, new, &path);
+            if !fresh.is_empty() {
+                inv.detail = Some(LineDetail::Diff { path, hunks: fresh });
+            }
+        }
+        return (same_block, Some(idx));
+    }
+    // Overwrite is a transformation, so it earns a diff. The tool reports
+    // `write_mode` + `old_content`; the new content is what we staged on the
+    // line at `ActionStarted`.
     if det.get("write_mode").and_then(|v| v.as_str()) != Some("overwrite") {
         return (same_block, Some(idx));
     }
@@ -533,7 +575,8 @@ pub(super) fn settle_tool_call(
         .and_then(|v| v.as_str())
         .map(str::to_string)
         .unwrap_or_default();
-    let hunks = diff_to_hunks(old, &new_content, 3);
+    let mut hunks = diff_to_hunks(old, &new_content, 3);
+    annotate::annotate(&mut hunks, old, &new_content, &path);
     if !hunks.is_empty() {
         inv.detail = Some(LineDetail::Diff { path, hunks });
     }
@@ -555,7 +598,7 @@ pub(super) fn conclusion_label(tool: &str, summary: &str) -> Option<String> {
     }
     match tool {
         // `File: /path/x.md (lines 1-29 of 29)`
-        "read_file" => {
+        "Read" => {
             let rest = head.strip_prefix("File: ")?;
             let (path, tail) = rest.split_once(" (lines ")?;
             let n = tail
@@ -613,6 +656,105 @@ pub(super) fn conclusion_label(tool: &str, summary: &str) -> Option<String> {
     }
 }
 
+/// The result row's display projection: the body that follows the `<` marker
+/// and the fold the preview ladder expands under it.
+///
+/// One projection for two consumers — the live `ActionFinished` path and the
+/// resume replay — so the replayed row can never drift from the row the user
+/// saw live (the replay simply drops the fold: Ctrl+O history is not
+/// resumed). The label chain is the live precedence: a spawn/background
+/// answer states its fact (`spawn_result_label`/`bg_start_result_label`), a
+/// recognised head becomes a conclusion sentence (`conclusion_label`), and
+/// anything else keeps its own head line (`result_head_label` else
+/// `one_line`). `same_block` is the live `settle_tool_call` verdict: the
+/// result may drop the redundant tool name only when the call's block is all
+/// one tool and no prose separates the two.
+pub(crate) fn result_row_projection(
+    tool_name: &str,
+    summary: &str,
+    same_block: bool,
+    max_cols: usize,
+) -> (String, Option<LineDetail>) {
+    if let Some(label) = spawn_result_label(summary).or_else(|| bg_start_result_label(summary)) {
+        let body = if same_block {
+            label
+        } else {
+            format!("{tool_name}  {label}")
+        };
+        // A spawn/bg answer is a label row by contract — the raw result
+        // always rides the fold (`MetaHead::None`: the row is a label, not
+        // the payload's head).
+        let raw = summary.to_string();
+        let detail = Some(LineDetail::Folded {
+            line_count: raw.lines().count(),
+            char_count: raw.chars().count(),
+            duration_secs: None,
+            raw,
+            meta_head: MetaHead::None,
+        });
+        return (body, detail);
+    }
+    // Fold only when there is something to fold: a lone short line stays a
+    // plain line. `raw` keeps the tool's own answer whole and unrewritten.
+    let raw = summary.to_string();
+    let line_count = raw.lines().count();
+    let char_count = raw.chars().count();
+    let folds = !raw.is_empty() && (line_count > 1 || char_count > max_cols);
+    if let Some(label) = conclusion_label(tool_name, summary) {
+        // The conclusion label replaces the machine head; `raw` still owns
+        // every row from the first (`MetaHead::None`) — expansion is the
+        // tool's own words.
+        let detail = folds.then_some(LineDetail::Folded {
+            raw,
+            line_count,
+            char_count,
+            duration_secs: None,
+            meta_head: MetaHead::None,
+        });
+        return (label, detail);
+    }
+    // The meta row is the answer's head (`  < head`), abbreviated to the
+    // line budget — record which, so the ladder neither draws the head twice
+    // nor loses the truncated tail at full expansion.
+    let head = raw.lines().next().unwrap_or("");
+    let s = match result_head_label(head) {
+        // A status envelope's head is machine shorthand
+        // (`[Command Failed (exit code: 1)]`); the meta row projects it to a
+        // human label (`failed (exit 1)`) while `raw` keeps the envelope
+        // whole.
+        Some(label) => label,
+        None => one_line(head, max_cols),
+    };
+    let meta_head = if s == head {
+        MetaHead::Whole
+    } else {
+        MetaHead::Abbreviated
+    };
+    // When the result sits in its call's block the tool name is already on
+    // the line above — repeating it is chrome, not content. Far
+    // (prose-separated) results carry the name so the attachment stays
+    // readable.
+    let body = if s.is_empty() {
+        if same_block {
+            String::new()
+        } else {
+            tool_name.to_string()
+        }
+    } else if same_block {
+        s
+    } else {
+        format!("{tool_name}  {s}")
+    };
+    let detail = folds.then_some(LineDetail::Folded {
+        raw,
+        line_count,
+        char_count,
+        duration_secs: None,
+        meta_head,
+    });
+    (body, detail)
+}
+
 #[cfg(test)]
 mod conclusion_label_tests {
     use super::conclusion_label;
@@ -624,7 +766,7 @@ mod conclusion_label_tests {
     fn labels_re_read_the_real_heads() {
         assert_eq!(
             conclusion_label(
-                "read_file",
+                "Read",
                 "File: /a/b/phimint-code-review.md (lines 1-29 of 29)\n     1|---"
             ),
             Some("read phimint-code-review.md (29 lines)".to_string())
@@ -655,7 +797,7 @@ mod conclusion_label_tests {
             conclusion_label("Diagnostics", "No LSP server is registered"),
             None
         );
-        assert_eq!(conclusion_label("read_file", "weird shape here"), None);
+        assert_eq!(conclusion_label("Read", "weird shape here"), None);
         assert_eq!(conclusion_label("TaskOutput", "any text"), None);
     }
 }
@@ -666,12 +808,7 @@ mod invocation_intent_tests {
     use serde_json::json;
 
     fn label(args: serde_json::Value, budget: usize) -> String {
-        args_label(
-            "execute_command",
-            &args,
-            budget,
-            std::path::Path::new("/tmp"),
-        )
+        args_label("Shell", &args, budget, std::path::Path::new("/tmp"))
     }
 
     fn label_for(tool: &str, args: serde_json::Value, budget: usize) -> String {
@@ -833,7 +970,7 @@ mod rtk_note_tests {
     }
 
     /// protects: the invocation row is redrawn from the rewritten command,
-    /// keeping the `* execute_command  …` shape the call start produced.
+    /// keeping the `* Shell  …` shape the call start produced.
     /// fails_when: the row keeps the original command or loses the tool name.
     #[test]
     fn the_row_shows_the_rewritten_command() {
@@ -845,7 +982,7 @@ mod rtk_note_tests {
             std::path::Path::new("/tmp"),
         )
         .expect("redrawn");
-        assert_eq!(text, "* execute_command  rtk read log.txt");
+        assert_eq!(text, "* Shell  rtk read log.txt");
     }
 
     /// protects: a non-shell payload is not redrawn. fails_when: a missing

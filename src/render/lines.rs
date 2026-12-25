@@ -176,7 +176,7 @@ pub(super) fn thought_heading(raw: &str) -> Option<String> {
 /// Row budget for a tool/result meta row, in display columns: exactly one
 /// screen row, bounded by the window — and by a 180-col ceiling that fits a
 /// full typical shell chain end to end (the user's reference row,
-/// 2026-11-28: `execute_command  ls -la src/ && … | head -50` = 178 cols).
+/// 2026-11-28: `Shell  ls -la src/ && … | head -50` = 178 cols).
 /// Below the ceiling the window rules. `None` at the Expanded tier —
 /// expansion must never still be hiding text. The full text always stays in
 /// the record; the cut is display-only.

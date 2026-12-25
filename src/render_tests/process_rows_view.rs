@@ -20,11 +20,11 @@ fn row(text: &str, kind: LineKind, process: bool) -> OutputLine<ShellToken> {
 fn mixed_app() -> App {
     let mut app = App::new();
     app.transcript
-        .push(row("* read_file  b.rs", LineKind::Tool, true));
+        .push(row("* Read  b.rs", LineKind::Tool, true));
     app.transcript
         .push(row("  < read b.rs (29 lines)", LineKind::ToolResult, false));
     app.transcript
-        .push(row("* write_file  c.rs", LineKind::Tool, false));
+        .push(row("* Edit  c.rs", LineKind::Tool, false));
     app.transcript
         .push(row("  < done", LineKind::ToolResult, false));
     app
@@ -41,7 +41,7 @@ fn tall_app() -> App {
             false,
         ));
         app.transcript
-            .push(row(&format!("* read_file  f{i}.rs"), LineKind::Tool, true));
+            .push(row(&format!("* Read  f{i}.rs"), LineKind::Tool, true));
         app.transcript.push(row(
             &format!("  < read f{i}.rs (2 lines)"),
             LineKind::ToolResult,
@@ -76,12 +76,9 @@ fn max_blank_run(text: &str) -> usize {
 fn the_default_view_skips_process_rows_and_leaves_no_gap() {
     let mut app = mixed_app();
     let text = snapshot_text(&mut app, 80, 12);
-    assert!(
-        !text.contains("read_file"),
-        "the call row is not drawn: {text}"
-    );
+    assert!(!text.contains("Read"), "the call row is not drawn: {text}");
     assert!(text.contains("read b.rs (29 lines)"), "{text}");
-    assert!(text.contains("write_file"), "{text}");
+    assert!(text.contains("Edit"), "{text}");
 }
 
 /// protects: the audit view draws everything the buffer holds (the same rows
@@ -91,10 +88,7 @@ fn the_audit_view_draws_process_rows() {
     let mut app = mixed_app();
     app.audit_view = true;
     let text = snapshot_text(&mut app, 80, 12);
-    assert!(
-        text.contains("read_file"),
-        "audit shows the call row: {text}"
-    );
+    assert!(text.contains("Read"), "audit shows the call row: {text}");
     assert!(text.contains("read b.rs (29 lines)"), "{text}");
 }
 
@@ -111,7 +105,7 @@ fn both_views_keep_a_sane_rhythm() {
         max_blank_run(&text) <= 2,
         "default view grew a blank desert: {text}"
     );
-    assert!(!text.contains("read_file"), "hidden in the default view");
+    assert!(!text.contains("Read"), "hidden in the default view");
     app.audit_view = true;
     let text = snapshot_text(&mut app, 80, 16);
     assert!(
@@ -119,7 +113,7 @@ fn both_views_keep_a_sane_rhythm() {
         "audit view grew a blank desert: {text}"
     );
     assert!(
-        text.contains("read_file"),
+        text.contains("Read"),
         "the audit view draws the process rows: {text}"
     );
 }

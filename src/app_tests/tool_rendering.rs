@@ -66,7 +66,7 @@ fn child_tool_drafts_never_touch_root_state() {
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionDraft {
         session_id: SessionId::new(1),
         index: 0,
-        name: "read_file".to_string(),
+        name: "Read".to_string(),
         args_len: 64,
         count: 1,
         agent_id: Some("root/child".to_string()),
@@ -80,7 +80,7 @@ fn child_tool_drafts_never_touch_root_state() {
     app.handle_event(TuiEvent::Runtime(draft(0, "SpawnAgent", 32, 1)));
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "read_file".to_string(),
+        tool_name: "Read".to_string(),
         args_json: "{}".to_string(),
         agent_id: Some("root/child".to_string()),
         trace_id: None,
@@ -162,7 +162,7 @@ fn spawn_result_is_humanized_with_raw_preserved() {
     }));
     let summary = serde_json::json!({
         "agent_path": "root/analyze-pi",
-        "message": "Agent spawned successfully (tools: read_only; registered: read_file, grep)"
+        "message": "Agent spawned successfully (tools: read_only; registered: Read, grep)"
     })
     .to_string();
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
@@ -239,7 +239,7 @@ fn spawn_result_label_keeps_recycled_and_degraded_facts() {
 fn background_start_result_is_humanized_with_raw_preserved() {
     let mut app = App::new();
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "execute_command",
+        "Shell",
         r#"{"background":true,"command":"vite"}"#,
     )));
     let summary = serde_json::json!({
@@ -250,7 +250,7 @@ fn background_start_result_is_humanized_with_raw_preserved() {
     .to_string();
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
         session_id: SessionId::new(1),
-        tool_name: "execute_command".to_string(),
+        tool_name: "Shell".to_string(),
         summary: summary.clone(),
         agent_id: None,
         trace_id: None,
@@ -276,16 +276,17 @@ fn background_start_result_is_humanized_with_raw_preserved() {
 }
 
 #[test]
-fn write_file_content_head_is_never_restored() {
+fn edit_write_content_head_is_never_restored() {
     let mut app = App::new();
     // A long first line wraps at display time; `MetaHead::None` is what keeps
     // the ladder from re-drawing that head on top of itself at full expansion
-    // — the meta row is `* write_file <path>`, a label, never the content.
+    // — the meta row is `* Edit <path>`, a label, never the content.
     let content = "fn main() { /* a deliberately long first line that wraps on any terminal and must not be drawn twice when the fold expands */ }\nsecond line\n";
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "write_file".to_string(),
-        args_json: serde_json::json!({"path": "/tmp/x.rs", "content": content}).to_string(),
+        tool_name: "Edit".to_string(),
+        args_json: serde_json::json!({"path": "/tmp/x.rs", "mode": "write", "content": content})
+            .to_string(),
         agent_id: None,
         trace_id: None,
     }));
@@ -297,6 +298,55 @@ fn write_file_content_head_is_never_restored() {
         }
         other => panic!("expected Folded content, got {other:?}"),
     }
+}
+
+/// protects: the trailing `[rtk] original -> rewritten` note rides the
+/// invocation row — the call row is redrawn with the command rtk actually
+/// ran, and the note leaves the result body. fails_when: the row keeps
+/// `cat log.txt` or the note stays buried in the fold (the 2026-12-25
+/// regression: the chain still keyed on the retired `execute_command`).
+#[test]
+fn shell_rtk_rewrite_moves_to_the_invocation_row() {
+    let mut app = App::new();
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
+        session_id: SessionId::new(1),
+        tool_name: "Shell".to_string(),
+        args_json: r#"{"command":"cat log.txt","purpose":"read the log"}"#.to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
+        session_id: SessionId::new(1),
+        tool_name: "Shell".to_string(),
+        summary: "log line 1\nlog line 2\n[rtk] cat log.txt -> rtk read log.txt".to_string(),
+        agent_id: None,
+        trace_id: None,
+        denied: false,
+        details: None,
+    }));
+
+    let rows: Vec<&str> = app
+        .transcript
+        .output
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    let invocation = rows
+        .iter()
+        .find(|t| t.starts_with("* "))
+        .expect("invocation row");
+    assert!(
+        invocation.contains("rtk read log.txt"),
+        "the row must show the command that ran: {rows:?}"
+    );
+    let result = rows
+        .iter()
+        .find(|t| t.contains("log line 1"))
+        .expect("result row");
+    assert!(
+        !result.contains("[rtk]"),
+        "the note must leave the result body: {result:?}"
+    );
 }
 
 #[test]

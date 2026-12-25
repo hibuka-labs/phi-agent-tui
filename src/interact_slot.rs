@@ -123,7 +123,7 @@ mod tests {
 
     fn request() -> ApprovalRequest {
         ApprovalRequest {
-            title: "write_file".into(),
+            title: "Edit".into(),
             message: "Write file: src/lib.rs".into(),
             action_key: None,
             risk_level: RiskLevel::Sensitive,

@@ -247,7 +247,7 @@ fn an_approval_in_front_hides_the_question_behind_it() {
     let (tx, _rx) = tokio::sync::oneshot::channel();
     app.approval_queue.push_back(crate::approval::ApprovalItem {
         request: phi_agent::ApprovalRequest {
-            title: "write_file".into(),
+            title: "Edit".into(),
             message: "Write file: src/lib.rs".into(),
             action_key: None,
             risk_level: phi_agent::RiskLevel::Sensitive,

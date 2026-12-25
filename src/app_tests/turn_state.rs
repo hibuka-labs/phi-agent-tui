@@ -27,17 +27,17 @@ fn status_tracks_state_machine() {
         }
     );
 
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     assert_eq!(
         app.status,
         AgentStatus::Running {
             phase: Phase::ToolCall {
-                tool: "read_file".into()
+                tool: "Read".into()
             }
         }
     );
 
-    app.handle_event(TuiEvent::Runtime(tool_finished("read_file", false)));
+    app.handle_event(TuiEvent::Runtime(tool_finished("Read", false)));
     assert_eq!(
         app.status,
         AgentStatus::Running {
@@ -57,7 +57,7 @@ fn system_markdown_settles_like_system_message_but_on_the_markdown_channel() {
     // lands as a Normal/original markdown block so the renderer draws the box.
     let mut app = App::new();
     app.running = true;
-    let table = "| TOOL | SOURCE |\n|---|---|\n| read_file | builtin |";
+    let table = "| TOOL | SOURCE |\n|---|---|\n| Read | builtin |";
     app.handle_event(TuiEvent::SystemMarkdown(table.to_string()));
     assert!(!app.running, "SystemMarkdown must settle the turn");
     let last = app.transcript.output.last().expect("a line was pushed");
@@ -68,9 +68,9 @@ fn system_markdown_settles_like_system_message_but_on_the_markdown_channel() {
 #[test]
 fn tool_calls_render_inline_in_output() {
     let mut app = App::new();
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
-    app.handle_event(TuiEvent::Runtime(tool_finished("read_file", false)));
-    app.handle_event(TuiEvent::Runtime(tool_finished("execute_command", true)));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
+    app.handle_event(TuiEvent::Runtime(tool_finished("Read", false)));
+    app.handle_event(TuiEvent::Runtime(tool_finished("Shell", true)));
 
     // Invocation + result lines land inline in `output`, in event order.
     let texts: Vec<&str> = app
@@ -84,10 +84,10 @@ fn tool_calls_render_inline_in_output() {
         vec![
             // No args to name → bare tool name; the `*` is the marker slot the
             // renderer fills from `tool_state`.
-            "* read_file",
+            "* Read",
             // Adjacent to its own call → the tool name is already one line up.
             "  < done",
-            "  ⛔ execute_command denied",
+            "  ⛔ Shell denied",
         ]
     );
     assert_eq!(app.transcript.output[0].kind, LineKind::Tool);
@@ -314,11 +314,11 @@ fn submit_echoes_user_message() {
 #[test]
 fn progress_updates_and_clears_live_progress() {
     let mut app = App::new();
-    app.handle_event(TuiEvent::Runtime(tool_started("execute_command")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
     // The status line now carries a spinner frame + elapsed readout (the
     // liveness tick redraws it); assert the stable parts.
     let line = app.status_line();
-    assert!(line.contains("🔧 execute_command"), "got: {line}");
+    assert!(line.contains("🔧 Shell"), "got: {line}");
     assert!(line.contains("(Ctrl+C cancel)"), "got: {line}");
 
     let prog = RuntimeEvent::UserEvent {
@@ -332,14 +332,14 @@ fn progress_updates_and_clears_live_progress() {
     app.handle_event(TuiEvent::Runtime(prog));
     let line = app.status_line();
     assert!(
-        line.contains("🔧 execute_command: Compiling phimint v0.1.0"),
+        line.contains("🔧 Shell: Compiling phimint v0.1.0"),
         "got: {line}"
     );
 
     // A new tool call drops the previous tool's live progress.
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     let line = app.status_line();
-    assert!(line.contains("🔧 read_file"), "got: {line}");
+    assert!(line.contains("🔧 Read"), "got: {line}");
     assert!(
         !line.contains("Compiling"),
         "stale progress must drop, got: {line}"
@@ -381,7 +381,7 @@ fn tool_args_drop_schema_default_noise() {
     // Every knob spelled out at its default is one fact wearing decorations:
     // the row keeps the fact only.
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "execute_command",
+        "Shell",
         r#"{"background":false,"command":"cargo build","timeout_ms":120000,"working_dir":"/work"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
@@ -389,7 +389,7 @@ fn tool_args_drop_schema_default_noise() {
         r#"{"limit":500,"path":".","recursive":false}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "read_file",
+        "Read",
         r#"{"limit":2000,"offset":0,"path":"src/main.rs"}"#,
     )));
     let texts: Vec<&str> = app
@@ -400,11 +400,7 @@ fn tool_args_drop_schema_default_noise() {
         .collect();
     assert_eq!(
         texts,
-        vec![
-            "* execute_command  cargo build",
-            "* ListFiles",
-            "* read_file  main.rs",
-        ]
+        vec!["* Shell  cargo build", "* ListFiles", "* Read  main.rs",]
     );
 }
 
@@ -413,12 +409,12 @@ fn tool_args_keep_non_default_choices() {
     let mut app = App::new();
     // Choices that differ from the schema default *are* the call.
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "execute_command",
+        "Shell",
         r#"{"background":true,"command":"npm run dev","timeout_ms":300000}"#,
     )));
     // …while the background default (0 = never kill) still drops.
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "execute_command",
+        "Shell",
         r#"{"background":true,"command":"vite","timeout_ms":0}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
@@ -426,7 +422,7 @@ fn tool_args_keep_non_default_choices() {
         r#"{"limit":50,"path":"src","recursive":true}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "read_file",
+        "Read",
         r#"{"limit":50,"offset":10,"path":"src/main.rs"}"#,
     )));
     let texts: Vec<&str> = app
@@ -438,10 +434,10 @@ fn tool_args_keep_non_default_choices() {
     assert_eq!(
         texts,
         vec![
-            "* execute_command  npm run dev  background  timeout=5m",
-            "* execute_command  vite  background",
+            "* Shell  npm run dev  background  timeout=5m",
+            "* Shell  vite  background",
             "* ListFiles  limit=50  src  recursive",
-            "* read_file  main.rs from L11 to L60",
+            "* Read  main.rs from L11 to L60",
         ]
     );
 }
@@ -484,14 +480,14 @@ fn tool_args_humanize_durations_and_flags() {
 fn result_head_projects_status_envelopes() {
     let mut app = App::new();
     // The envelope head is machine shorthand; the meta row spells it out.
-    app.handle_event(TuiEvent::Runtime(tool_started("execute_command")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(
-        "execute_command",
+        "Shell",
         "[Command Failed (exit code: 1)]\ncommand: false\nstdout:\n(empty)",
     )));
-    app.handle_event(TuiEvent::Runtime(tool_started("execute_command")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(
-        "execute_command",
+        "Shell",
         "[Command Timed Out after 12000ms]\ncommand: sleep 5",
     )));
     let texts: Vec<&str> = app
@@ -503,9 +499,9 @@ fn result_head_projects_status_envelopes() {
     assert_eq!(
         texts,
         vec![
-            "* execute_command",
+            "* Shell",
             "  < failed (exit 1)",
-            "* execute_command",
+            "* Shell",
             "  < timed out (12s)",
         ]
     );
@@ -515,17 +511,17 @@ fn result_head_projects_status_envelopes() {
 fn result_drops_name_inside_the_call_block() {
     let mut app = App::new();
     // Under its own call the tool name is on the row above — chrome.
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(
-        "read_file",
+        "Read",
         "file body",
     )));
     // Far from its call (prose landed between) the name earns its columns.
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     app.handle_event(TuiEvent::Runtime(text("a comment")));
     app.flush_pending();
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(
-        "read_file",
+        "Read",
         "file body",
     )));
     let texts: Vec<&str> = app
@@ -537,11 +533,11 @@ fn result_drops_name_inside_the_call_block() {
     assert_eq!(
         texts,
         vec![
-            "* read_file",
+            "* Read",
             "  < file body",
-            "* read_file",
+            "* Read",
             "a comment",
-            "  < read_file  file body",
+            "  < Read  file body",
         ]
     );
 }
@@ -554,7 +550,7 @@ fn parallel_settle_pairs_by_tool_name() {
     // crossed the state glyphs and the name decision (feed.xml/task_output
     // inversion).
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "execute_command",
+        "Shell",
         r#"{"command":"echo feed"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
@@ -562,7 +558,7 @@ fn parallel_settle_pairs_by_tool_name() {
         r#"{"task_id":"bg_1"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(
-        "execute_command",
+        "Shell",
         "feed.xml content",
     )));
     let (exec_state, task_state) = (
@@ -582,7 +578,7 @@ fn parallel_settle_pairs_by_tool_name() {
     // In the same call block the sibling result keeps its name — the rows
     // below the block are interleaved, the name is the only attribution.
     let last = app.transcript.output.last().unwrap();
-    assert_eq!(last.text, "  < execute_command  feed.xml content");
+    assert_eq!(last.text, "  < Shell  feed.xml content");
 }
 
 #[test]
@@ -592,7 +588,7 @@ fn activity_clock_follows_root_status() {
     assert_eq!(app.spinner_char(), "⠋"); // idle: static first frame
     assert_eq!(app.activity_suffix(), "");
 
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     assert!(app.is_active());
     assert!(app.activity_since.is_some());
     let line = app.status_line();
@@ -622,7 +618,7 @@ fn submit_starts_activity_clock_and_keeps_origin() {
 
     // A phase change inside the stretch keeps its origin — the elapsed readout
     // measures the whole stretch, not the time since the last event.
-    app.handle_event(TuiEvent::Runtime(tool_started("read_file")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     assert_eq!(
         app.activity_since,
         Some(origin),

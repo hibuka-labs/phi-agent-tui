@@ -13,22 +13,21 @@ mod tool_text;
 
 pub(crate) use tool_text::agent_prefix;
 use tool_text::{
-    bg_start_result_label, build_tool_detail, conclusion_label, notice_line, result_head_label,
-    rewritten_shell_invocation, settle_tool_call, spawn_result_label, strip_rtk_note,
-    tool_invocation_text,
+    build_tool_detail, notice_line, rewritten_shell_invocation, settle_tool_call, strip_rtk_note,
 };
+pub(crate) use tool_text::{result_row_projection, tool_invocation_text};
 
 use std::time::Instant;
 
 use phi_agent::RuntimeEvent;
 use phi_agent::{NoticeKind, PlanStepStatus, UserEvent};
-use phi_tui::lines::{LineDetail, LineKind, MetaHead, OutputLine, ToolState};
-use phi_tui::wrap::{one_line, wrap};
+use phi_tui::lines::{LineDetail, LineKind, OutputLine, ToolState};
+use phi_tui::wrap::wrap;
 
 use crate::app::{AgentStatus, App, Phase, SubAgentStatus, ToolEvent};
 use crate::theme::ShellToken;
 
-/// Take the oldest pending `execute_command` for `key` — the call this result
+/// Take the oldest pending `Shell` for `key` — the call this result
 /// settles. FIFO per agent, matching `settle_tool_call`'s first-started-wins
 /// pairing (no call id travels on the events).
 fn take_pending_shell_call(pending: &mut Vec<(String, String)>, key: &str) -> Option<String> {
@@ -177,7 +176,7 @@ impl App {
                     // rtk-rewritten command when the result lands (see the
                     // `ActionFinished` arm): the rewrite is reported on the
                     // result, not the call, so the row cannot know it yet.
-                    if tool_name == "execute_command" {
+                    if tool_name == "Shell" {
                         self.pending_shell_calls.push((
                             agent_id.as_deref().unwrap_or_default().to_string(),
                             args_json.clone(),
@@ -255,7 +254,7 @@ impl App {
                 }
 
                 // Fill the invocation line's state in place (the marker slot is
-                // redrawn from this) and, for a `write_file` overwrite, swap the
+                // redrawn from this) and, for a `Edit` overwrite, swap the
                 // written-content block for a real old→new diff.
                 let settled = if denied {
                     ToolState::Denied
@@ -288,11 +287,11 @@ impl App {
                 // {rewritten}` as the result's last line. That is metadata about
                 // the call, not the command's answer — move it off the result
                 // fold and onto the invocation row, which then shows the command
-                // that actually ran (`* execute_command  rtk …`). A denied call
+                // that actually ran (`* Shell  rtk …`). A denied call
                 // never reaches the pipeline and so carries no note; its pending
                 // entry is still popped and dropped, since it was retained at
                 // call start like any other.
-                if tool_name == "execute_command" {
+                if tool_name == "Shell" {
                     let key = agent_id.as_deref().unwrap_or_default().to_string();
                     // Always pop the retained args: a denied call left an entry
                     // at `ActionStarted` but carries no note, so discarding it
@@ -341,118 +340,20 @@ impl App {
                             LineKind::Error,
                             None,
                         )
-                    } else if let Some(label) =
-                        spawn_result_label(&summary).or_else(|| bg_start_result_label(&summary))
-                    {
-                        // A tool answers with structured JSON (a spawn, a
-                        // background start). The meta row states the fact the
-                        // row exists for (whom, with what capability; which
-                        // task id) and the raw result rides the fold — the
-                        // tool's own wording and payload stay one keypress
-                        // away, and `summary` is never rewritten.
-                        let body = if same_block {
-                            label
-                        } else {
-                            format!("{tool_name}  {label}")
-                        };
-                        let raw = summary.clone();
-                        let detail = Some(LineDetail::Folded {
-                            line_count: raw.lines().count(),
-                            char_count: raw.chars().count(),
-                            duration_secs: None,
-                            raw,
-                            // The meta row is a label, not the payload's head.
-                            meta_head: MetaHead::None,
-                        });
-                        (format!("  {prefix}< {body}"), LineKind::ToolResult, detail)
-                    } else if let Some(label) = conclusion_label(&tool_name, &summary) {
-                        // 结论行（design §4）：the human label replaces the machine head。标签只是
-                        // 标签——raw 一字不改写，the body owns every row from the first
-                        // （MetaHead::None），expansion is the tool's own words。
-                        let max_cols = self.transcript.wrap_width().saturating_sub(20).max(40);
-                        let raw = summary.clone();
-                        let line_count = raw.lines().count();
-                        let char_count = raw.chars().count();
-                        let folds = !raw.is_empty() && (line_count > 1 || char_count > max_cols);
-                        let detail = if folds {
-                            Some(LineDetail::Folded {
-                                raw,
-                                line_count,
-                                char_count,
-                                duration_secs: None,
-                                meta_head: MetaHead::None,
-                            })
-                        } else {
-                            None
-                        };
-                        (format!("  {prefix}< {label}"), LineKind::ToolResult, detail)
                     } else {
+                        // One projection for the whole label chain and its
+                        // fold (`result_row_projection`) — shared with the
+                        // resume replay so a replayed row can never drift
+                        // from the live one. `summary` is never rewritten:
+                        // the fold's `raw` keeps the tool's own answer whole
+                        // and expansion is the tool's own words.
                         let max_cols = self.transcript.wrap_width().saturating_sub(20).max(40);
-                        // The result text is the tool's own answer and is never
-                        // rewritten — only displayed. `raw` keeps it whole; the
-                        // preview ladder decides how much of it to draw.
-                        let raw = summary.clone();
-                        let line_count = raw.lines().count();
-                        let char_count = raw.chars().count();
-                        // Fold only when there is something to fold: a lone
-                        // short line stays a plain line, exactly as before.
-                        let folds = !raw.is_empty() && (line_count > 1 || char_count > max_cols);
-                        // The meta row is a *label*, not a restatement: just the
-                        // answer's head line, abbreviated. The rest of the answer
-                        // is payload for the preview ladder (`render.rs`), and
-                        // `raw` keeps all of it — squashing the whole answer up
-                        // here would leak past every tier and break the ladder.
-                        let head = raw.lines().next().unwrap_or("");
-                        let s = match result_head_label(head) {
-                            // A status envelope's head is machine shorthand
-                            // (`[Command Failed (exit code: 1)]`); the meta row
-                            // projects it to a human label (`failed (exit 1)`)
-                            // while `raw` keeps the envelope whole. The label
-                            // stands in for the head exactly like an
-                            // abbreviation does, so the full-expansion restore
-                            // below pays back the literal head.
-                            Some(label) => label,
-                            None => one_line(head, max_cols),
-                        };
-                        // The meta row *is* the answer's head (`  < head`),
-                        // abbreviated to the line budget — record which, so
-                        // the ladder neither draws the head twice nor loses
-                        // the truncated tail at full expansion.
-                        let meta_head = if s == head {
-                            MetaHead::Whole
-                        } else {
-                            MetaHead::Abbreviated
-                        };
-                        // When the result sits in its call's block the tool
-                        // name is already on the line above — repeating it is
-                        // chrome, not content. Far (prose-separated) results
-                        // carry the name so the attachment stays readable.
-                        let body = if s.is_empty() {
-                            if same_block {
-                                String::new()
-                            } else {
-                                tool_name.clone()
-                            }
-                        } else if same_block {
-                            s
-                        } else {
-                            format!("{tool_name}  {s}")
-                        };
+                        let (body, detail) =
+                            result_row_projection(&tool_name, &summary, same_block, max_cols);
                         let text = if body.is_empty() {
                             format!("  {prefix}<")
                         } else {
                             format!("  {prefix}< {body}")
-                        };
-                        let detail = if folds {
-                            Some(LineDetail::Folded {
-                                raw,
-                                line_count,
-                                char_count,
-                                duration_secs: None,
-                                meta_head,
-                            })
-                        } else {
-                            None
                         };
                         (text, LineKind::ToolResult, detail)
                     };
@@ -487,8 +388,12 @@ impl App {
                         self.transcript.push(line);
                     }
                 }
-                // Apply real file line numbers from tool metadata (edit_file returns edit_lines)
+                // Apply real file line numbers from tool metadata (Edit returns edit_lines)
+                // — only for snippet hunks: a swap that already rebuilt the
+                // diff from `new_content` carries true numbers and must not
+                // be offset again.
                 if let Some(ref det) = details
+                    && det.get("new_content").is_none()
                     && let Some(edit_lines) = det.get("edit_lines").and_then(|v| v.as_array())
                 {
                     let offsets: Vec<u32> = edit_lines
@@ -689,7 +594,7 @@ impl App {
                         // — bucket; the red ✗ is for real failures only).
                         self.mark_sub_agent_finished(p, SubAgentStatus::Cancelled);
                         // A cancellation can drop a shell call mid-flight,
-                        // leaving a retained `execute_command` whose result
+                        // leaving a retained `Shell` whose result
                         // never lands. Drop it so a later call cannot
                         // mis-pair onto the stale args.
                         self.pending_shell_calls.retain(|(k, _)| k != p);
@@ -735,7 +640,7 @@ impl App {
                 }
             }
             RuntimeEvent::UserEvent { event, .. } => match event {
-                // Live tool progress (e.g. streaming `execute_command` output):
+                // Live tool progress (e.g. streaming `Shell` output):
                 // surface the latest line in the status bar. Full output is
                 // still delivered as the tool's final summary, so this is
                 // feedback only — no transcript pollution.

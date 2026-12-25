@@ -46,24 +46,24 @@ fn panel_shows_frozen_time_for_done_agents() {
 #[test]
 fn panel_activity_column_shows_latest_tool() {
     let mut app = App::new();
-    insert_agent_with_event(&mut app, "root/auth", "auth", "read_file", false);
+    insert_agent_with_event(&mut app, "root/auth", "auth", "Read", false);
     app.task_panel.frame_open = true;
 
     let snap = crate::render::snapshot_text(&mut app, 100, 30);
     assert!(
-        snap.contains("> read_file"),
+        snap.contains("> Read"),
         "panel must show the in-flight tool, got:\n{snap}"
     );
 
     // Finished → the checkmark form.
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
         "root/auth",
-        "read_file",
+        "Read",
         "10 lines",
     )));
     let snap = crate::render::snapshot_text(&mut app, 100, 30);
     assert!(
-        snap.contains("+ read_file"),
+        snap.contains("+ Read"),
         "finished tool must show as +, got:\n{snap}"
     );
 }
@@ -109,10 +109,10 @@ fn panel_columns_align_with_long_names() {
         &mut app,
         "root/analyze-deepseek-harness",
         "analyze-deepseek-harness",
-        "read_file",
+        "Read",
         false,
     );
-    insert_agent_with_event(&mut app, "root/pi", "pi", "read_file", false);
+    insert_agent_with_event(&mut app, "root/pi", "pi", "Read", false);
     app.task_panel.frame_open = true;
 
     let snap = crate::render::snapshot_text(&mut app, 100, 30);
@@ -141,10 +141,10 @@ fn panel_columns_align_across_cjk_and_ascii_names() {
         &mut app,
         "root/analyze",
         "分析设计文档的实现方案",
-        "read_file",
+        "Read",
         false,
     );
-    insert_agent_with_event(&mut app, "root/pi", "pi", "read_file", false);
+    insert_agent_with_event(&mut app, "root/pi", "pi", "Read", false);
     app.task_panel.frame_open = true;
 
     let snap = crate::render::snapshot_text(&mut app, 100, 30);
@@ -155,7 +155,7 @@ fn panel_columns_align_across_cjk_and_ascii_names() {
     // rule character.
     let cols: Vec<usize> = snap
         .lines()
-        .filter(|l| l.contains("read_file"))
+        .filter(|l| l.contains("Read"))
         .filter_map(|l| {
             let idx = l.find("1 file")?;
             Some(unicode_width::UnicodeWidthStr::width(&l[..idx]))
@@ -177,7 +177,7 @@ fn panel_columns_align_across_cjk_and_ascii_names() {
 #[test]
 fn panel_columns_carry_no_rule_characters() {
     let mut app = App::new();
-    insert_agent_with_event(&mut app, "root/auth", "auth", "read_file", false);
+    insert_agent_with_event(&mut app, "root/auth", "auth", "Read", false);
     app.task_panel.frame_open = true;
 
     let snap = crate::render::snapshot_text(&mut app, 100, 30);
@@ -196,7 +196,7 @@ fn panel_columns_carry_no_rule_characters() {
 #[test]
 fn panel_title_rides_the_rule_flanked() {
     let mut app = App::new();
-    insert_agent_with_event(&mut app, "root/auth", "auth", "read_file", false);
+    insert_agent_with_event(&mut app, "root/auth", "auth", "Read", false);
     app.task_panel.frame_open = true;
 
     let snap = crate::render::snapshot_text(&mut app, 100, 30);
@@ -220,7 +220,7 @@ fn panel_title_rides_the_rule_flanked() {
 #[test]
 fn panel_columns_spread_with_the_frame_width() {
     let mut app = App::new();
-    insert_agent_with_event(&mut app, "root/auth", "auth", "read_file", false);
+    insert_agent_with_event(&mut app, "root/auth", "auth", "Read", false);
     app.task_panel.frame_open = true;
 
     // 列随框走: the gap between columns widens with the frame, so a wide

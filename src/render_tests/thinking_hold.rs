@@ -44,7 +44,7 @@ fn held_app() -> App {
     app.transcript.push(fold_row(
         "we need to widen the search first\nsecond detail only in the box",
     ));
-    app.transcript.push(hidden_row("* read_file  a.rs"));
+    app.transcript.push(hidden_row("* Read  a.rs"));
     app.transcript.push(hidden_row("  < read a.rs (12 lines)"));
     app.status = AgentStatus::Running {
         phase: Phase::Thinking,
@@ -151,7 +151,7 @@ fn the_audit_view_hands_off_early() {
     );
     assert!(text.contains("Ctrl+O"), "{text}");
     assert!(
-        text.contains("read_file"),
+        text.contains("Read"),
         "the audit view draws the process rows:\n{text}"
     );
 }

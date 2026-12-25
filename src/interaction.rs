@@ -176,7 +176,7 @@ mod tests {
 
     fn request() -> ApprovalRequest {
         ApprovalRequest {
-            title: "write_file".into(),
+            title: "Edit".into(),
             message: "Write file: src/lib.rs".into(),
             action_key: None,
             risk_level: RiskLevel::Sensitive,
@@ -211,7 +211,7 @@ mod tests {
             .recv()
             .await
             .expect("the prompt reaches the TUI queue");
-        assert_eq!(item.request.title, "write_file");
+        assert_eq!(item.request.title, "Edit");
         item.decision_tx.send(ApprovalDecision::AllowOnce).unwrap();
 
         assert_eq!(call.await.unwrap().unwrap(), ApprovalDecision::AllowOnce);

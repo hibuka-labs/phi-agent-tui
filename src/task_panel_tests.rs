@@ -240,20 +240,17 @@ fn sub_agent_tool_calls_route_to_transcript() {
     let mut app = App::new();
 
     // Simulate tool call lifecycle
-    app.handle_event(TuiEvent::Runtime(sub_tool_started(
-        "root/auth",
-        "read_file",
-    )));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/auth", "Read")));
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
         "root/auth",
-        "read_file",
+        "Read",
         "120 lines",
     )));
 
     // Should be in sub_agent_transcripts
     let sub_lines = app.sub_agent_transcripts.get("root/auth").unwrap();
     assert_eq!(sub_lines.len(), 2);
-    assert!(sub_lines[0].text.contains("read_file"));
+    assert!(sub_lines[0].text.contains("Read"));
     assert!(sub_lines[1].text.contains("<"));
 }
 
@@ -369,26 +366,20 @@ fn multiple_sub_agents_isolated_transcripts() {
     // Need to flush between agents to ensure proper routing
     app.handle_event(TuiEvent::Runtime(sub_text("root/auth", "auth work")));
     app.flush_pending();
-    app.handle_event(TuiEvent::Runtime(sub_tool_started(
-        "root/auth",
-        "read_file",
-    )));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/auth", "Read")));
 
     app.handle_event(TuiEvent::Runtime(sub_text("root/cache", "cache work")));
     app.flush_pending();
-    app.handle_event(TuiEvent::Runtime(sub_tool_started(
-        "root/cache",
-        "write_file",
-    )));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/cache", "Edit")));
 
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
         "root/auth",
-        "read_file",
+        "Read",
         "done",
     )));
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
         "root/cache",
-        "write_file",
+        "Edit",
         "done",
     )));
     app.handle_event(TuiEvent::Runtime(sub_run_finished("root/auth")));
@@ -401,12 +392,12 @@ fn multiple_sub_agents_isolated_transcripts() {
     // Auth transcript should only contain auth-related content
     assert!(auth_lines.iter().all(|l| !l.text.contains("cache work")));
     assert!(auth_lines.iter().any(|l| l.text.contains("auth work")));
-    assert!(auth_lines.iter().any(|l| l.text.contains("read_file")));
+    assert!(auth_lines.iter().any(|l| l.text.contains("Read")));
 
     // Cache transcript should only contain cache-related content
     assert!(cache_lines.iter().all(|l| !l.text.contains("auth work")));
     assert!(cache_lines.iter().any(|l| l.text.contains("cache work")));
-    assert!(cache_lines.iter().any(|l| l.text.contains("write_file")));
+    assert!(cache_lines.iter().any(|l| l.text.contains("Edit")));
 }
 
 #[test]
@@ -414,22 +405,16 @@ fn multiple_sub_agents_events_tracked() {
     let mut app = App::new();
 
     // Simulate tool calls for multiple agents
-    app.handle_event(TuiEvent::Runtime(sub_tool_started(
-        "root/auth",
-        "read_file",
-    )));
-    app.handle_event(TuiEvent::Runtime(sub_tool_started(
-        "root/cache",
-        "write_file",
-    )));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/auth", "Read")));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/cache", "Edit")));
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
         "root/auth",
-        "read_file",
+        "Read",
         "done",
     )));
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
         "root/cache",
-        "write_file",
+        "Edit",
         "done",
     )));
 
@@ -438,11 +423,11 @@ fn multiple_sub_agents_events_tracked() {
     let cache_state = app.sub_agents.get("root/cache").unwrap();
 
     assert_eq!(auth_state.events.len(), 1);
-    assert_eq!(auth_state.events[0].tool_name, "read_file");
+    assert_eq!(auth_state.events[0].tool_name, "Read");
     assert!(auth_state.events[0].is_finished);
 
     assert_eq!(cache_state.events.len(), 1);
-    assert_eq!(cache_state.events[0].tool_name, "write_file");
+    assert_eq!(cache_state.events[0].tool_name, "Edit");
     assert!(cache_state.events[0].is_finished);
 }
 
@@ -464,13 +449,10 @@ fn full_sub_agent_lifecycle() {
     );
 
     // 2. Sub-agent does tool calls
-    app.handle_event(TuiEvent::Runtime(sub_tool_started(
-        "root/auth",
-        "read_file",
-    )));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/auth", "Read")));
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
         "root/auth",
-        "read_file",
+        "Read",
         "120 lines",
     )));
 
@@ -542,10 +524,7 @@ fn duplicate_agent_id_merges() {
     // the flush point between them (child deltas commit on child lifecycle
     // events, not on the root's flush_pending).
     app.handle_event(TuiEvent::Runtime(sub_text("root/auth", "first")));
-    app.handle_event(TuiEvent::Runtime(sub_tool_started(
-        "root/auth",
-        "read_file",
-    )));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/auth", "Read")));
     app.handle_event(TuiEvent::Runtime(sub_text("root/auth", "second")));
     // The pin (inspection freeze 检视冻结) keeps the transcript alive past the terminal fact —
     // the all-complete sweep would otherwise take it before the ordering assertion.
@@ -559,7 +538,7 @@ fn duplicate_agent_id_merges() {
     assert_eq!(lines.len(), 4);
     // Note: stream adds [agent_id] prefix to text
     assert!(lines[0].text.contains("first"));
-    assert!(lines[1].text.contains("read_file"));
+    assert!(lines[1].text.contains("Read"));
     assert!(lines[2].text.contains("second"));
     assert!(lines[3].text.contains("done"));
 }
@@ -618,13 +597,10 @@ fn child_streaming_does_not_clobber_waiting_status() {
 
     // Child text/thought/tool events arrive via the persistent subscription.
     app.handle_event(TuiEvent::Runtime(sub_text("root/auth", "reading files")));
-    app.handle_event(TuiEvent::Runtime(sub_tool_started(
-        "root/auth",
-        "read_file",
-    )));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/auth", "Read")));
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
         "root/auth",
-        "read_file",
+        "Read",
         "10 lines",
     )));
 
@@ -637,7 +613,7 @@ fn child_streaming_does_not_clobber_waiting_status() {
 
     // ...but the child's activity still lands in its transcript.
     let sub_lines = app.sub_agent_transcripts.get("root/auth").unwrap();
-    assert!(sub_lines.iter().any(|l| l.text.contains("read_file")));
+    assert!(sub_lines.iter().any(|l| l.text.contains("Read")));
 }
 
 // ── Focused-child live tail (10.1 backlog batch) ─────────────────────────────
@@ -671,7 +647,7 @@ fn focused_child_tail_disappears_at_tool_boundary_flush() {
     assert!(app.child_stream_tail_raw("root/pi").is_some());
 
     // The tool call flushes the pending text into the transcript.
-    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/pi", "read_file")));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/pi", "Read")));
     assert!(app.child_stream_tail_raw("root/pi").is_none());
     assert!(
         app.sub_agent_transcripts
@@ -706,7 +682,7 @@ fn focused_child_thought_tail_uses_wrapped_lines() {
 fn writing_hint_shows_for_quiet_running_agent() {
     let mut state = mock_sub_agent("pi", SubAgentStatus::Running);
     state.events.push(ToolEvent {
-        tool_name: "read_file".to_string(),
+        tool_name: "Read".to_string(),
         summary: String::new(),
         is_finished: true,
     });
@@ -719,7 +695,7 @@ fn writing_hint_suppressed_for_fresh_tool_or_inflight_or_done() {
     // Fresh finished tool: show the honest + tool_name.
     let mut fresh = mock_sub_agent("pi", SubAgentStatus::Running);
     fresh.events.push(ToolEvent {
-        tool_name: "read_file".to_string(),
+        tool_name: "Read".to_string(),
         summary: String::new(),
         is_finished: true,
     });
@@ -739,7 +715,7 @@ fn writing_hint_suppressed_for_fresh_tool_or_inflight_or_done() {
     // Done agents keep their frozen final activity.
     let mut done = mock_completed_agent("pi", 60);
     done.events.push(ToolEvent {
-        tool_name: "read_file".to_string(),
+        tool_name: "Read".to_string(),
         summary: String::new(),
         is_finished: true,
     });
@@ -754,7 +730,7 @@ fn tool_events_refresh_last_tool_at() {
     app.sub_agents.get_mut("root/pi").unwrap().last_tool_at =
         Instant::now() - Duration::from_secs(120);
 
-    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/pi", "read_file")));
+    app.handle_event(TuiEvent::Runtime(sub_tool_started("root/pi", "Read")));
     let stamped = app.sub_agents.get("root/pi").unwrap().last_tool_at;
     assert!(
         stamped.elapsed() < Duration::from_secs(5),
@@ -764,9 +740,7 @@ fn tool_events_refresh_last_tool_at() {
     app.sub_agents.get_mut("root/pi").unwrap().last_tool_at =
         Instant::now() - Duration::from_secs(120);
     app.handle_event(TuiEvent::Runtime(sub_tool_finished(
-        "root/pi",
-        "read_file",
-        "10 lines",
+        "root/pi", "Read", "10 lines",
     )));
     let stamped = app.sub_agents.get("root/pi").unwrap().last_tool_at;
     assert!(

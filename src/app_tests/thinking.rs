@@ -218,7 +218,7 @@ fn a_tool_row_between_thoughts_stops_the_coalescing() {
     use phi_tui::lines::LineDetail;
     let mut app = App::new();
     app.handle_event(TuiEvent::Runtime(thought("before the call")));
-    app.handle_event(TuiEvent::Runtime(tool_started("execute_command")));
+    app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
     app.handle_event(TuiEvent::Runtime(thought("after the call")));
     app.handle_event(TuiEvent::Runtime(run_finished(None)));
     let thought_rows: Vec<_> = app

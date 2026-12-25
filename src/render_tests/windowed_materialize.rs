@@ -225,28 +225,30 @@ fn lru_evicts_far_rows_and_refills_on_scroll() {
 }
 
 /// protects: a settle whose re-render changes the line's ROW COUNT survives
-/// the render. A `write_file` overwrite swaps the staged folded block for a
-/// real old→new diff (settle_tool_call), so the same OutputLine grows from a
-/// handful of preview rows into a full diff block — an in-place edit the row
-/// cache must re-slice, not assert on. fails_when: the first overwrite
-/// settle after a warm build panics the draw — the exact live failure
-/// (session 20261202_e83f6cd8: 758 caught draw panics, terminal destroyed).
+/// the render. An `Edit` overwrite (mode=write on an existing file) swaps the
+/// staged folded block for a real old→new diff (settle_tool_call), so the same
+/// OutputLine grows from a handful of preview rows into a full diff block — an
+/// in-place edit the row cache must re-slice, not assert on. fails_when: the
+/// first overwrite settle after a warm build panics the draw — the exact live
+/// failure (session 20261202_e83f6cd8: 758 caught draw panics, terminal
+/// destroyed).
 #[test]
 fn settle_row_count_change_survives_render() {
     let mut app = App::new();
     app.push_system("start");
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "write_file".to_string(),
-        args_json: serde_json::json!({"path": "a.pub", "content": "line1\nline2"}).to_string(),
+        tool_name: "Edit".to_string(),
+        args_json: serde_json::json!({"path": "a.pub", "mode": "write", "content": "line1\nline2"})
+            .to_string(),
         agent_id: None,
         trace_id: None,
     }));
     paint(&mut app); // warm build: the folded block is cached at its old count
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
         session_id: SessionId::new(1),
-        tool_name: "write_file".to_string(),
-        summary: "Updated file: a.pub (2 lines)".to_string(),
+        tool_name: "Edit".to_string(),
+        summary: "Wrote a.pub (2 lines)".to_string(),
         denied: false,
         details: Some(serde_json::json!({
             "write_mode": "overwrite",

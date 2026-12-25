@@ -58,11 +58,8 @@ fn sub_agent_text_is_labeled_and_lifecycle_tracked() {
 #[test]
 fn sub_agent_tool_calls_are_labeled() {
     let mut app = App::new();
-    app.handle_event(TuiEvent::Runtime(child_tool_started("root/a", "read_file")));
-    app.handle_event(TuiEvent::Runtime(child_tool_finished(
-        "root/a",
-        "read_file",
-    )));
+    app.handle_event(TuiEvent::Runtime(child_tool_started("root/a", "Read")));
+    app.handle_event(TuiEvent::Runtime(child_tool_finished("root/a", "Read")));
     let texts: Vec<&str> = app
         .transcript
         .output
@@ -76,10 +73,7 @@ fn sub_agent_tool_calls_are_labeled() {
         .get("root/a")
         .map(|t| t.iter().map(|l| l.text.as_str()).collect())
         .unwrap_or_default();
-    assert_eq!(
-        sub_texts,
-        vec!["* [root/a] read_file", "  [root/a] < done",]
-    );
+    assert_eq!(sub_texts, vec!["* [root/a] Read", "  [root/a] < done",]);
 }
 
 #[test]
@@ -205,7 +199,7 @@ fn child_stream_flushes_before_its_tool_line() {
         "root/a",
         "read the config first",
     )));
-    app.handle_event(TuiEvent::Runtime(child_tool_started("root/a", "read_file")));
+    app.handle_event(TuiEvent::Runtime(child_tool_started("root/a", "Read")));
     let sub_texts: Vec<&str> = app
         .sub_agent_transcripts
         .get("root/a")
@@ -215,7 +209,7 @@ fn child_stream_flushes_before_its_tool_line() {
     assert!(
         sub_texts.len() >= 2
             && sub_texts[0].contains("read the config first")
-            && sub_texts[1].starts_with("* [root/a] read_file"),
+            && sub_texts[1].starts_with("* [root/a] Read"),
         "child text must precede its tool line: {sub_texts:?}"
     );
     assert!(app.streaming_tail_raw().is_none());

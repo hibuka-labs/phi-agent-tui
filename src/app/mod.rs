@@ -584,7 +584,7 @@ pub struct App {
     /// fragments on every agent switch. Flushed lines land in
     /// `sub_agent_transcripts` (the child's focus view).
     pub(crate) child_streams: BTreeMap<String, StreamState<ShellToken>>,
-    /// Latest live tool-progress line (e.g. streaming `execute_command` output),
+    /// Latest live tool-progress line (e.g. streaming `Shell` output),
     /// shown in the status bar and cleared when the tool call finishes.
     pub(crate) live_progress: Option<String>,
     /// Churn episodes this session: counted from the engine's `⚠ churn`
@@ -600,7 +600,7 @@ pub struct App {
     /// `RuntimeEvent::ActionDraft` and `draft_status_text`. Cleared when the
     /// calls materialize (root `ActionStarted`) or the turn settles.
     pub(crate) tool_drafts: HashMap<usize, (String, usize)>,
-    /// `(agent_id, args_json)` for `execute_command` calls awaiting their
+    /// `(agent_id, args_json)` for `Shell` calls awaiting their
     /// result, so the invocation row can be redrawn with the rtk-rewritten
     /// command once the result reports the swap — the rewrite rides the
     /// result, not the call, so the row cannot know it at `ActionStarted`.

@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn diffs_render_path_hunks_and_marks() {
-        let mut edit = line(LineKind::Tool, "  ├ [tool] edit_file");
+        let mut edit = line(LineKind::Tool, "  ├ [tool] Edit");
         edit.detail = Some(LineDetail::Diff {
             path: "src/main.rs".to_string(),
             hunks: vec![DiffHunk {
@@ -412,12 +412,14 @@ mod tests {
                         text: "old".to_string(),
                         old_line: Some(1),
                         new_line: None,
+                        tokens: Vec::new(),
                     },
                     DiffLine {
                         kind: DiffLineKind::Add,
                         text: "new".to_string(),
                         old_line: None,
                         new_line: Some(1),
+                        tokens: Vec::new(),
                     },
                 ],
             }],

@@ -201,7 +201,7 @@ mod tests {
     fn the_hold_follows_the_drawn_row_rule() {
         let mut app = App::new();
         app.transcript.push(fold_row("widen the search first"));
-        app.transcript.push(hidden_row("* read_file  a.rs"));
+        app.transcript.push(hidden_row("* Read  a.rs"));
         app.status = AgentStatus::Running {
             phase: crate::app::Phase::Thinking,
         };
@@ -232,7 +232,7 @@ mod tests {
     fn the_audit_view_hands_off_early() {
         let mut app = App::new();
         app.transcript.push(fold_row("widen the search first"));
-        app.transcript.push(hidden_row("* read_file  a.rs"));
+        app.transcript.push(hidden_row("* Read  a.rs"));
         app.status = AgentStatus::Running {
             phase: crate::app::Phase::Thinking,
         };

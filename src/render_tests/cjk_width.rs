@@ -32,14 +32,14 @@ fn rendered_chrome_stays_cjk_width_safe() {
     let args = serde_json::json!({"path": "src/main.rs"});
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "read_file".to_string(),
+        tool_name: "Read".to_string(),
         args_json: args.to_string(),
         agent_id: None,
         trace_id: None,
     }));
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
         session_id: SessionId::new(1),
-        tool_name: "read_file".to_string(),
+        tool_name: "Read".to_string(),
         summary: "10 lines".to_string(),
         denied: false,
         details: None,
@@ -59,7 +59,7 @@ fn rendered_chrome_stays_cjk_width_safe() {
     status_texts.push(app.status_line());
     app.status = AgentStatus::Running {
         phase: Phase::ToolCall {
-            tool: "edit_file".into(),
+            tool: "Edit".into(),
         },
     };
     status_texts.push(app.status_line());

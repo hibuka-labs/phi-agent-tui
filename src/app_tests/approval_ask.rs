@@ -14,7 +14,7 @@ fn approval_letters_only_select_and_enter_commits() {
     pending_approval(&mut app);
     assert_eq!(
         app.current_approval().map(|r| r.title.as_str()),
-        Some("write_file")
+        Some("Edit")
     );
     assert!(app.has_pending_approval());
 
@@ -553,7 +553,7 @@ fn awaiting_approval_sets_status() {
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::AwaitingApproval {
         session_id: SessionId::new(1),
         request: ApprovalRequest {
-            title: "write_file".to_string(),
+            title: "Edit".to_string(),
             message: "Write file: src/lib.rs".to_string(),
             action_key: None,
             risk_level: phi_agent::RiskLevel::Sensitive,

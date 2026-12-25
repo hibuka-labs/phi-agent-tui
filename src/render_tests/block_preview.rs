@@ -213,14 +213,14 @@ fn tool_state_glyph_reflects_call_state() {
 
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "execute_command".to_string(),
+        tool_name: "Shell".to_string(),
         args_json: serde_json::json!({"command": "rm -rf /"}).to_string(),
         agent_id: None,
         trace_id: None,
     }));
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
         session_id: SessionId::new(1),
-        tool_name: "execute_command".to_string(),
+        tool_name: "Shell".to_string(),
         summary: String::new(),
         denied: true,
         details: None,
@@ -230,7 +230,7 @@ fn tool_state_glyph_reflects_call_state() {
     let text = snapshot_text(&mut app, 80, 20);
     let row = text
         .lines()
-        .find(|r| r.contains("execute_command") && r.trim_start().starts_with('x'))
+        .find(|r| r.contains("Shell") && r.trim_start().starts_with('x'))
         .unwrap_or_else(|| panic!("denied glyph missing:\n{text}"));
     assert!(row.trim_start().starts_with('x'));
 }
@@ -243,16 +243,14 @@ fn edit_diff_never_folds_at_any_tier() {
     let mut app = App::new();
     let args = serde_json::json!({
         "path": "src/main.rs",
-        "edits": [
-            {
-                "old_text": "fn main() {\n    println!(\"hello\");\n}",
-                "new_text": "fn main() {\n    println!(\"world\");\n}"
-            }
-        ]
+        "mode": "replace",
+        "old_string": "fn main() {\n    println!(\"hello\");\n}",
+        "new_string": "fn main() {\n    println!(\"world\");\n}",
+        "purpose": "flip the greeting",
     });
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "edit_file".to_string(),
+        tool_name: "Edit".to_string(),
         args_json: args.to_string(),
         agent_id: None,
         trace_id: None,
@@ -265,7 +263,10 @@ fn edit_diff_never_folds_at_any_tier() {
     ] {
         app.result_tier = tier;
         let text = snapshot_text(&mut app, 100, 30);
-        assert!(text.contains("┌─ src/main.rs"), "{tier:?}:\n{text}");
+        assert!(
+            text.contains("Added 1 line, removed 1 line"),
+            "summary row dropped at {tier:?}:\n{text}"
+        );
         assert!(
             text.contains("println") && text.contains("-") && text.contains("+"),
             "diff content dropped at {tier:?}:\n{text}"
@@ -284,11 +285,13 @@ fn write_create_rides_the_ladder_but_keeps_the_content() {
     let mut app = App::new();
     let args = serde_json::json!({
         "path": "src/new.rs",
-        "content": "fn hello() {\n    println!(\"hi\");\n}\n"
+        "mode": "write",
+        "content": "fn hello() {\n    println!(\"hi\");\n}\n",
+        "purpose": "add the new module",
     });
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "write_file".to_string(),
+        tool_name: "Edit".to_string(),
         args_json: args.to_string(),
         agent_id: None,
         trace_id: None,

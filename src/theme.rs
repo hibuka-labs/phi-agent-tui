@@ -118,6 +118,28 @@ pub struct Theme {
     /// reads as a verdict and not as a live error line. The only warm slot
     /// outside the brand channel — same restraint as the banner palette.
     pub error: Color,
+    /// Syntax-token colors for diff rows (CC-referenced palette: constants
+    /// purple, comments grey, declaration keywords cyan, control/modifier
+    /// keywords pink, functions green, types yellow, strings orange).
+    pub syntax: SyntaxPalette,
+}
+
+/// Syntax-token colors for code rows (diff blocks today; markdown code and
+/// content previews ride the same table later).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyntaxPalette {
+    pub comment: Color,
+    pub string: Color,
+    /// Numeric literals (and, on both schemes, `constant` — the purple slot).
+    pub number: Color,
+    pub constant: Color,
+    /// Declaration keywords: `let` / `fn` / `const` …
+    pub storage: Color,
+    /// Control-flow and modifier keywords: `match` / `mut` …
+    pub keyword: Color,
+    pub function: Color,
+    pub type_: Color,
+    pub attribute: Color,
 }
 
 impl Theme {
@@ -139,6 +161,17 @@ impl Theme {
             selection_fg: Color::White,
             lifted: Color::Gray,
             error: Color::Rgb(0xc0, 0x40, 0x30),
+            syntax: SyntaxPalette {
+                comment: Color::Rgb(0x7f, 0x84, 0x8e),
+                string: Color::Rgb(0xd1, 0x9a, 0x66),
+                number: Color::Rgb(0xc6, 0x78, 0xdd),
+                constant: Color::Rgb(0xc6, 0x78, 0xdd),
+                storage: Color::Rgb(0x56, 0xb6, 0xc2),
+                keyword: Color::Rgb(0xf0, 0x62, 0x9b),
+                function: Color::Rgb(0x98, 0xc3, 0x79),
+                type_: Color::Rgb(0xe5, 0xc0, 0x7b),
+                attribute: Color::Rgb(0xb5, 0xce, 0x63),
+            },
         }
     }
 
@@ -160,6 +193,17 @@ impl Theme {
             selection_fg: Color::Rgb(0x1a, 0x1a, 0x1a),
             lifted: Color::Rgb(0x3a, 0x3a, 0x3a),
             error: Color::Rgb(0x8a, 0x22, 0x18),
+            syntax: SyntaxPalette {
+                comment: Color::Rgb(0x6b, 0x74, 0x80),
+                string: Color::Rgb(0xa3, 0x5f, 0x24),
+                number: Color::Rgb(0x8a, 0x3f, 0xa8),
+                constant: Color::Rgb(0x8a, 0x3f, 0xa8),
+                storage: Color::Rgb(0x0e, 0x7a, 0x8c),
+                keyword: Color::Rgb(0xc2, 0x2e, 0x6e),
+                function: Color::Rgb(0x2e, 0x7d, 0x32),
+                type_: Color::Rgb(0x8a, 0x6d, 0x0b),
+                attribute: Color::Rgb(0x6a, 0x7d, 0x1e),
+            },
         }
     }
 
@@ -169,6 +213,23 @@ impl Theme {
             ColorScheme::Dark => Self::dark(),
             ColorScheme::Light => Self::light(),
         }
+    }
+
+    /// Diff-token foreground. `None` kinds (operator / variable / property /
+    /// punct) carry no opinion — the row's own style stands.
+    pub fn syntax_color(&self, kind: phi_tui::lines::TokenKind) -> Option<Color> {
+        use phi_tui::lines::TokenKind as K;
+        Some(match kind {
+            K::Comment => self.syntax.comment,
+            K::String => self.syntax.string,
+            K::Number | K::Constant => self.syntax.number,
+            K::Storage => self.syntax.storage,
+            K::Keyword => self.syntax.keyword,
+            K::Function => self.syntax.function,
+            K::Type => self.syntax.type_,
+            K::Attribute => self.syntax.attribute,
+            K::Operator | K::Variable | K::Property | K::Punct => return None,
+        })
     }
 }
 
