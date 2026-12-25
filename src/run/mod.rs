@@ -254,6 +254,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         scroll_arrow_guard,
         osc52,
         exit_dump: exit_dump_mode,
+        resume_replay_limit,
         screen_probe,
     } = spec;
     let ShellHandles {
@@ -654,14 +655,14 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
             // slices — show it once, from the archive, which is the fuller
             // copy.
             let fresh = drop_already_shown(&archived, messages);
-            replay_messages_to_transcript(&mut app, &archived, fresh);
+            replay_messages_to_transcript(&mut app, &archived, fresh, resume_replay_limit);
             if !messages.is_empty() || !archived.is_empty() {
                 // Digest goes AFTER the replay block: the viewport follows the
                 // bottom, so this lands on the visible last screen — right
                 // where the user is looking, telling them the history above is
                 // browsable with PgUp (half a page per press).
                 let title = read_session_title(&session_dir);
-                app.push_system(&resume_digest_line(&archived, fresh, title));
+                app.push_system(&resume_digest_line(&session_id, &archived, fresh, title));
             }
         }
 

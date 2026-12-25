@@ -31,17 +31,30 @@ mod resume_digest_tests {
             user("继续"),
             assistant("好的"),
         ];
-        let line = resume_digest_line(&[], &msgs, Some("探究工程".into()));
-        assert!(line.contains("resumed session \"探究工程\""), "{line}");
+        let line = resume_digest_line("20261208_0e2a6df7", &[], &msgs, Some("探究工程".into()));
+        assert!(
+            line.contains("resumed session 20261208_0e2a6df7 \"探究工程\""),
+            "{line}"
+        );
         assert!(line.contains("2 turns"), "{line}");
         assert!(line.contains("5 messages"), "{line}");
         assert!(line.contains("PgUp"), "{line}");
     }
 
+    /// The digest names the session id outright: it is the one resume marker
+    /// that survives BOTH entry paths (`--resume` boot and the in-session
+    /// `/resume` switch — the boot hints are never replayed on a switch), so
+    /// "which session am I in" must be answered here.
+    #[test]
+    fn digest_names_the_session_id_on_every_resume_path() {
+        let line = resume_digest_line("20261208_0e2a6df7", &[], &[user("hi")], None);
+        assert!(line.contains("resumed session 20261208_0e2a6df7"), "{line}");
+    }
+
     #[test]
     fn digest_omits_title_when_absent() {
         let msgs = vec![user("hi"), assistant("hello")];
-        let line = resume_digest_line(&[], &msgs, None);
+        let line = resume_digest_line("20261208_0e2a6df7", &[], &msgs, None);
         assert!(!line.contains('"'), "{line}");
         assert!(line.contains("1 turn, 2 messages"), "{line}");
     }
@@ -52,7 +65,7 @@ mod resume_digest_tests {
     #[test]
     fn digest_does_not_count_ephemeral_as_turn() {
         let msgs = vec![ChatMessage::user_ephemeral("skill body"), assistant("ok")];
-        let line = resume_digest_line(&[], &msgs, None);
+        let line = resume_digest_line("20261208_0e2a6df7", &[], &msgs, None);
         assert!(line.contains("0 turns, 2 messages"), "{line}");
     }
 
@@ -149,7 +162,7 @@ mod replay_tests {
             "Shell",
             r#"{"command":"mkdir foo"}"#,
         )])];
-        replay_messages_to_transcript(&mut app, &[], &msgs);
+        replay_messages_to_transcript(&mut app, &[], &msgs, 0);
         let call = first_row(&app, LineKind::Tool);
         assert!(call.text.starts_with("* "), "{}", call.text);
         assert!(call.text.contains("Shell"), "{}", call.text);
@@ -173,13 +186,9 @@ mod replay_tests {
                 "Listing '.' (19 files, 20 dirs):\n  .git/\n  src/",
             ),
         ];
-        replay_messages_to_transcript(&mut app, &[], &msgs);
+        replay_messages_to_transcript(&mut app, &[], &msgs, 0);
         let result = first_row(&app, LineKind::ToolResult);
-        assert!(
-            result.text.contains("listed 19 files"),
-            "{}",
-            result.text
-        );
+        assert!(result.text.contains("listed 19 files"), "{}", result.text);
         assert!(!result.text.contains("Listing"), "{}", result.text);
         assert!(
             result.detail.is_none(),
@@ -203,7 +212,7 @@ mod replay_tests {
             tool("tc1", None, "file.txt"),
             tool("tc2", None, "2"),
         ];
-        replay_messages_to_transcript(&mut app, &[], &msgs);
+        replay_messages_to_transcript(&mut app, &[], &msgs, 0);
         let results: Vec<_> = app
             .transcript
             .output
@@ -224,7 +233,7 @@ mod replay_tests {
             assistant_calls(vec![("tc1", "Shell", r#"{"command":"mkdir foo"}"#)]),
             tool("tc1", None, "done"),
         ];
-        replay_messages_to_transcript(&mut app, &[], &msgs);
+        replay_messages_to_transcript(&mut app, &[], &msgs, 0);
         let result = first_row(&app, LineKind::ToolResult);
         assert_eq!(result.text, "  < done");
     }
@@ -234,7 +243,7 @@ mod replay_tests {
         let mut app = App::new();
         let long = "The policy lives in the wake module and batches completions behind a quiet window so a burst of finished tasks costs one notification turn, not ten of them.";
         let msgs = vec![assistant(long)];
-        replay_messages_to_transcript(&mut app, &[], &msgs);
+        replay_messages_to_transcript(&mut app, &[], &msgs, 0);
         let normals: Vec<_> = app
             .transcript
             .output
@@ -257,7 +266,7 @@ mod replay_tests {
             content: "中".repeat(200), // 600 bytes — past the old cut
             images: Vec::new(),
         }];
-        replay_messages_to_transcript(&mut app, &[], &msgs);
+        replay_messages_to_transcript(&mut app, &[], &msgs, 0);
         let preview = app
             .transcript
             .output
@@ -276,7 +285,7 @@ mod replay_tests {
         let mut app = App::new();
         let archived = vec![ChatMessage::user("from the archived window")];
         let current = vec![assistant("from the live window")];
-        replay_messages_to_transcript(&mut app, &archived, &current);
+        replay_messages_to_transcript(&mut app, &archived, &current, 0);
 
         let text: Vec<&str> = app
             .transcript
@@ -305,7 +314,7 @@ mod replay_tests {
     #[test]
     fn replay_omits_divider_when_only_one_source_has_content() {
         let mut app = App::new();
-        replay_messages_to_transcript(&mut app, &[], &[assistant("only the live window")]);
+        replay_messages_to_transcript(&mut app, &[], &[assistant("only the live window")], 0);
         let text: Vec<&str> = app
             .transcript
             .output
@@ -325,9 +334,72 @@ mod replay_tests {
             assistant("older answer"),
         ];
         let current = vec![ChatMessage::user("latest question")];
-        let line = resume_digest_line(&archived, &current, None);
+        let line = resume_digest_line("20261208_0e2a6df7", &archived, &current, None);
         assert!(line.contains("2 turns"), "{line}");
         assert!(line.contains("3 messages"), "{line}");
+    }
+
+    /// Head + tail with a middle marker: the replay keeps the first N and the
+    /// last N messages and one quiet grey row states how many the middle
+    /// hides. The marker borrows the fold caption's look (`... +N ...
+    /// hidden`) but is NOT a fold — nothing expands behind it.
+    #[test]
+    fn replay_keeps_head_and_tail_and_marks_the_hidden_middle() {
+        let mut app = App::new();
+        let msgs: Vec<ChatMessage> = (0..10)
+            .map(|i| ChatMessage::user(&format!("m{i}")))
+            .collect();
+        replay_messages_to_transcript(&mut app, &[], &msgs, 2);
+        let text: Vec<&str> = app
+            .transcript
+            .output
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect();
+        let shown = |s: &str| text.iter().any(|t| t.contains(s));
+        assert!(shown("m0") && shown("m1"), "head kept: {text:?}");
+        assert!(shown("m8") && shown("m9"), "tail kept: {text:?}");
+        assert!(!shown("m5"), "middle hidden: {text:?}");
+        let marker = text
+            .iter()
+            .find(|t| t.contains("messages hidden"))
+            .expect("middle marker");
+        assert!(marker.contains("+6"), "{marker}");
+    }
+
+    #[test]
+    fn replay_under_the_limit_shows_everything_without_a_marker() {
+        let mut app = App::new();
+        let msgs = vec![ChatMessage::user("a"), ChatMessage::user("b")];
+        replay_messages_to_transcript(&mut app, &[], &msgs, 2);
+        let text: Vec<&str> = app
+            .transcript
+            .output
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect();
+        assert!(text.iter().any(|t| t.contains("a")), "{text:?}");
+        assert!(text.iter().any(|t| t.contains("b")), "{text:?}");
+        assert!(!text.iter().any(|t| t.contains("hidden")), "{text:?}");
+    }
+
+    /// The escape hatch: a zero limit replays everything — a monster session
+    /// can still be shown whole on purpose.
+    #[test]
+    fn replay_limit_zero_replays_everything() {
+        let mut app = App::new();
+        let msgs: Vec<ChatMessage> = (0..10)
+            .map(|i| ChatMessage::user(&format!("m{i}")))
+            .collect();
+        replay_messages_to_transcript(&mut app, &[], &msgs, 0);
+        let text: Vec<&str> = app
+            .transcript
+            .output
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect();
+        assert!(text.iter().any(|t| t.contains("m5")), "{text:?}");
+        assert!(!text.iter().any(|t| t.contains("hidden")), "{text:?}");
     }
 }
 

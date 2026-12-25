@@ -645,6 +645,10 @@ pub struct ShellSpec {
     pub on_reopen: Option<ReopenHook>,
     /// Exit transcript replay mode.
     pub exit_dump: ExitDumpMode,
+    /// How many messages the resume replay keeps at EACH end (head + tail);
+    /// the hidden middle stands behind one quiet marker row. `0` = replay
+    /// everything. Product knob — the shell just obeys the number.
+    pub resume_replay_limit: usize,
     /// Screen-integrity forensics (default off). `true` = once a second while
     /// idle, ask the terminal where the cursor is (`CSI 6n`) and compare it
     /// with where the app last parked the composer caret; a drift means the

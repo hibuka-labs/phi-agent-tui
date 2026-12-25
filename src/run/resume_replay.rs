@@ -39,10 +39,16 @@ impl Block {
 /// signal that the full history is loaded (or that PgUp reaches it).
 /// Digest of what a resume restored: archived windows + the live window.
 ///
+/// The session id is named outright: the digest is the one resume marker
+/// that survives BOTH entry paths — `--resume` boot and the in-session
+/// `/resume` switch (boot hints are never replayed on a switch) — so it is
+/// where "which session am I in" must be answered.
+///
 /// Both slices count — a rotated session's history is split across them, and
 /// a digest that only mentioned the live window would under-report the
 /// conversation the user just scrolled into.
 pub(super) fn resume_digest_line(
+    session_id: &str,
     archived: &[ChatMessage],
     current: &[ChatMessage],
     title: Option<String>,
@@ -60,8 +66,8 @@ pub(super) fn resume_digest_line(
             )
         })
         .count();
-    // Leading space so a titled digest reads `resumed session "foo"` and an
-    // untitled one still reads `resumed session` with no dangling gap.
+    // Leading space so a titled digest reads `resumed session <id> "foo"` and
+    // an untitled one still reads `resumed session <id>` with no dangling gap.
     let label = title.map(|t| format!(" \"{t}\"")).unwrap_or_default();
     let turn_word = if turns == 1 { "turn" } else { "turns" };
     let msg_word = if messages.len() == 1 {
@@ -70,7 +76,7 @@ pub(super) fn resume_digest_line(
         "messages"
     };
     format!(
-        "↩ resumed session{label}: {turns} {turn_word}, {} {msg_word}. PgUp scrolls history, send a message to continue",
+        "↩ resumed session {session_id}{label}: {turns} {turn_word}, {} {msg_word}. PgUp scrolls history, send a message to continue",
         messages.len()
     )
 }
@@ -116,10 +122,17 @@ pub(super) fn replay_key(msg: &ChatMessage) -> Option<(u8, String, String)> {
 /// `current` is the live window from `messages.jsonl`. Archived first, in
 /// chronological order, with a divider between the two only when both are
 /// present.
+///
+/// The head + tail cut: at most the first and the last `limit` messages are
+/// replayed, and one quiet grey row states how many the middle hides
+/// (`limit` 0 = replay everything). The marker borrows the fold caption's
+/// look but is NOT a fold — nothing expands behind it; the model reaches the
+/// past through the `history.*` tools, the log through `session.log`.
 pub(super) fn replay_messages_to_transcript(
     app: &mut crate::app::App,
     archived: &[ChatMessage],
     current: &[ChatMessage],
+    limit: usize,
 ) {
     if archived.is_empty() && current.is_empty() {
         return;
@@ -127,22 +140,68 @@ pub(super) fn replay_messages_to_transcript(
 
     app.push_system("── resumed conversation ──");
 
-    // One name map and one block state across both slices: the archive and
-    // the live window are one conversation.
+    let combined: Vec<(&ChatMessage, bool)> = archived
+        .iter()
+        .map(|m| (m, false))
+        .chain(current.iter().map(|m| (m, true)))
+        .collect();
+    let total = combined.len();
+    let (head_n, tail_n, hidden) = if limit == 0 || total <= limit.saturating_mul(2) {
+        (total, 0, 0)
+    } else {
+        (limit, limit, total - limit * 2)
+    };
+
+    // One name map and one block state across the whole replay: the archive
+    // and the live window are one conversation.
     let mut names = std::collections::HashMap::new();
     let mut block = Block::Fresh;
-    for msg in archived {
-        push_replayed_message(app, msg, &mut names, &mut block);
+    // The combined index of the previously pushed message — a divider is
+    // only drawn between two ADJACENT shown messages whose source flips
+    // (archived → live); across the hidden gap the marker speaks instead.
+    let mut prev_idx: Option<usize> = None;
+
+    for idx in 0..head_n {
+        push_indexed(app, &combined, &mut names, &mut block, &mut prev_idx, idx);
     }
-    if !archived.is_empty() && !current.is_empty() {
-        app.push_system("── current window ──");
+    if hidden > 0 {
+        app.push_chrome_line(&middle_marker(hidden), crate::theme::ShellToken::Faint);
         block = Block::Fresh;
+        prev_idx = None;
     }
-    for msg in current {
-        push_replayed_message(app, msg, &mut names, &mut block);
+    for idx in (total - tail_n)..total {
+        push_indexed(app, &combined, &mut names, &mut block, &mut prev_idx, idx);
     }
 
     app.push_system("── end of resumed conversation ──");
+}
+
+/// Push the combined list's `idx`-th message, drawing the archived→live
+/// divider first when it directly follows the previously pushed one.
+fn push_indexed(
+    app: &mut crate::app::App,
+    combined: &[(&ChatMessage, bool)],
+    names: &mut std::collections::HashMap<String, String>,
+    block: &mut Block,
+    prev_idx: &mut Option<usize>,
+    idx: usize,
+) {
+    let (msg, live) = combined[idx];
+    if live && idx > 0 && !combined[idx - 1].1 && *prev_idx == Some(idx - 1) {
+        app.push_system("── current window ──");
+        *block = Block::Fresh;
+    }
+    push_replayed_message(app, msg, names, block);
+    *prev_idx = Some(idx);
+}
+
+/// The quiet row that stands in for the hidden middle — the fold caption's
+/// voice (`... +N ... hidden`), minus any promise of expansion: what is
+/// hidden here is hidden for good on this screen. ASCII only — the chrome
+/// width-safety rule (CJK fonts disagree with `unicode-width` on `—`/`…`).
+fn middle_marker(hidden: usize) -> String {
+    let word = if hidden == 1 { "message" } else { "messages" };
+    format!("... +{hidden} {word} hidden (middle omitted - ask me, or see history.* tools)")
 }
 
 /// Push one historical message into the transcript as display lines — the
