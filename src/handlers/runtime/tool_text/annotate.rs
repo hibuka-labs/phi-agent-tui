@@ -2,7 +2,7 @@
 //!
 //! The producer (`code_intel::highlight`) runs on whole source documents so
 //! cross-line strings and comments stay right; this maps its doc-level spans
-//! onto the per-line runs a [`DiffLine`] carries. Del rows read the old
+//! onto the per-line runs a [`phi_tui::lines::DiffLine`] carries. Del rows read the old
 //! document, Add/Context rows the new one (the column follows the file as it
 //! stands after the edit).
 

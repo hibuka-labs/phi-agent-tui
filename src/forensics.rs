@@ -18,7 +18,12 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// `Instant` only serves the macOS-only Terminal-bridge paths below; on the
+// other platforms those functions compile out and the import would be dead
+// (clippy's unused-imports is a CI gate on Linux).
+#[cfg(target_os = "macos")]
+use std::time::Instant;
 
 use serde::Serialize;
 
