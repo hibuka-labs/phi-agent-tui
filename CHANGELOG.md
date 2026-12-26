@@ -4,6 +4,58 @@ All notable changes to phi-agent-tui.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+### Added
+
+- **The transcript has a column model.** Markers (tool state dots, the
+  comment dot) stay in the two-wide slot at columns 0-1 and everything
+  textual starts at column 2: tool names lose the extra space after the dot,
+  comment blocks wear one dot at the head with hanging continuations,
+  thinking summaries and expansions sit on the same column, and the
+  streaming tail and loose thoughts wear the same chrome so a commit never
+  shifts rows. Rows carry `lead` through to the visual map, so a copy stays
+  prose.
+
+- **A CC-style diff block.** Context rows, bands and syntax colors: the
+  diff hangs at the ladder's content column with the sign glued to the code
+  and the band starting at the block.
+
+- **The resume replay keeps the head and the tail.** A long resumed
+  conversation used to replay whole into the transcript — unbounded rows at
+  startup. The replay now keeps the first and last N messages (256 per end
+  by default) and one quiet grey row stands in for the hidden middle.
+
+- **The resume replay shows the live skeleton rows, not raw tool dumps.**
+  The bright rows — what the call did, what it concluded — are back; the
+  first-line preview of raw tool output is gone.
+
+- **One teaching per row.** The mode row's trailing hint names the most
+  pressing key and steps aside for stronger teachers: typed text hides the
+  whole teaching segment (the mode badge is state and stays), a right-slot
+  notice carries its own action, and the task badge teaches its own manage
+  key. The interrupt key outranks them all while a turn runs.
+
+- **Forensics grew a heal-capture pair, a busy-window probe and a boot
+  width calibration** — the three probes the screen-integrity work needs.
+
+### Fixed
+
+- **A bare Esc during a turn interrupts without eating the draft.** The
+  draft is the user's own typing and an interrupt must never eat it. A
+  chord (a terminal or desktop binding may own it) and an auto-Repeat are
+  swallowed whole, so nothing the Esc key delivers mid-turn reaches the
+  draft-clearing arm.
+
+- **The spinner patch repaints the marker slot, not the bare frame.** The
+  running-row patch used to collapse the two-column marker slot to one and
+  glue the tool name off the text column while the row animated; the slot
+  is now built through `marker_slot()` at both the build and the patch
+  site.
+
+- **Content rows paint at policy width**, so a row's paint matches the
+  width the layout budgeted for it.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added
