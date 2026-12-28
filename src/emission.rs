@@ -114,7 +114,7 @@ pub fn hex(bytes: &[u8]) -> String {
 /// Band-shifts arrive in storms (a typing burst can log dozens), and most are
 /// the IME/DSR race, not the real displacement. Dumping 64 KiB per event would
 /// bury the forensics dir, so this path throttles: the first few land in full,
-/// then every [`DRIFT_DUMP_EVERY`]th — a repeating offender is one case file,
+/// then every `DRIFT_DUMP_EVERY`th — a repeating offender is one case file,
 /// not a flood. The heal path (a rare, deliberate crime-scene press) calls
 /// [`dump`] directly and is never throttled.
 pub fn dump_drift(
