@@ -11,12 +11,12 @@
 //! is never lost, only its face changes.
 
 use phi_tui::lines::{LineDetail, LineKind, OutputLine};
-use phi_tui::wrap::wrap;
 
 use crate::app::{AgentStatus, App, SubAgentStatus};
 use crate::task_focus::FocusTarget;
-use crate::task_panel::{TaskRow, ThinkingPanelState};
+use crate::task_panel::TaskRow;
 use crate::theme::ShellToken;
+use crate::thinking_panel::ThinkingPanelState;
 
 /// The fold the panel is holding open this frame.
 pub(crate) struct HeldThoughtFold {
@@ -141,7 +141,9 @@ impl App {
             chars += p.chars().count();
         }
         Some(ThinkingPanelState {
-            lines: wrap(&body, self.transcript.wrap_width()),
+            // Logical lines (hard breaks only): the panel wraps at its own
+            // body width — width-pre-wrapping here left seam remnants rows.
+            lines: body.split('\n').map(str::to_string).collect(),
             agent,
             chars,
             // A ticking clock only while a segment streams; once the box is

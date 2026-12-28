@@ -6,7 +6,7 @@ use crate::app::PasteOutcome;
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn drain_input(
     app: &mut App,
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut Terminal<CrosstermBackend<crate::emission::TeeOut<io::Stdout>>>,
     frame_logs: &mut Option<FrameLogs>,
     agent: &Arc<PhiAgent>,
     event_tx: &mpsc::UnboundedSender<TuiEvent>,
@@ -316,6 +316,24 @@ pub(super) async fn drain_input(
                             });
                             let intended =
                                 crate::render::snapshot_text(app, size.width, size.height);
+                            // Emission capture (never throttled — the heal
+                            // press is the crime scene): cut the bytes the
+                            // renderer emitted beside the intended screen, so
+                            // the garble can be replayed even when the
+                            // real-screen read-back loses the race.
+                            crate::emission::dump(
+                                session_dir,
+                                &crate::emission::EmissionMeta {
+                                    trigger: "heal".to_string(),
+                                    cols: size.width,
+                                    rows: size.height,
+                                    draft: draft.chars().take(200).collect(),
+                                    draft_hex: crate::emission::hex(draft.as_bytes()),
+                                    caret_expected: app.last_caret.map(|p| (p.x, p.y)),
+                                    caret_actual: None,
+                                    emission_bytes: crate::emission::capture_recent().len(),
+                                },
+                            );
                             crate::forensics::heal_capture(
                                 session_dir,
                                 &intended,

@@ -213,11 +213,9 @@ pub(super) fn render_bg_tail(f: &mut Frame, app: &App, area: Rect, task_id: &str
         None => entry.started_at.elapsed(),
     };
     let inner_w = area.width.saturating_sub(2).max(1) as usize;
-    let lines: Vec<String> = entry
-        .output_tail
-        .lines()
-        .flat_map(|l| wrap(l, inner_w))
-        .collect();
+    // Logical lines (the log's own line breaks) — TailPanel wraps them at its
+    // body width; pre-wrapping here at a different width left seam remnants.
+    let lines: Vec<String> = entry.output_tail.lines().map(str::to_string).collect();
     let title = Line::from(vec![
         Span::styled(format!("{glyph} "), Style::default().fg(color)),
         Span::styled(

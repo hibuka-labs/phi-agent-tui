@@ -313,7 +313,10 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
     let mut stdout = io::stdout();
     enter_terminal_mode(&mut stdout)?;
     let _guard = TerminalGuard;
-    let backend = CrosstermBackend::new(stdout);
+    // The draw writer tees into a bounded ring (emission capture): the app-side
+    // buffer is always clean, so the witness for the composer-band garble is
+    // the bytes the renderer actually emits. Pass-through, byte-identical.
+    let backend = CrosstermBackend::new(crate::emission::TeeOut::new(stdout));
     let mut terminal = Terminal::new(backend)?;
 
     // Approval channel lives for the whole TUI lifetime (session-independent).

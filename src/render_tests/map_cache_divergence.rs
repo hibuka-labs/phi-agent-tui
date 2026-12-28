@@ -201,3 +201,48 @@ fn a_cache_shift_under_the_map_heals_before_the_next_copy() {
         "copy read the map's stale numbering instead of the painted row"
     );
 }
+
+/// protects: the map/cache shrink-drain (2026-12-26 map/cache drift, session
+/// 20261226_d7fc5a74) — a transcript shrink leaves a stale cache line past the
+/// transcript whose recorded count keeps inflating `total_rows`, so the map's
+/// head and the cache's totals fall out of step and the guard trips every frame.
+/// fails_when: the stale line survives the rebuild and `cache.line_count()`
+/// stays past the transcript. no_claim: which upstream shrink ran (splice /
+/// rotation) — the invariant that the cache never holds lines past the
+/// transcript is the defense.
+#[test]
+fn a_stale_cache_line_past_the_transcript_is_drained_on_rebuild() {
+    use crate::render::layout::CachedRow;
+    use phi_tui::visual::Seam;
+
+    let width = 100u16;
+    let height = 30u16;
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new();
+    for i in 0..3 {
+        push_line(&mut app, &format!("filler line {i}"));
+    }
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    let lines = app.transcript.len();
+    assert_eq!(app.render_state.cache.line_count(), lines);
+
+    // The incident's shape: a stale cache line past the transcript (a shrink
+    // dropped the source line but its cache count stood).
+    app.render_state.cache.push_line(vec![CachedRow {
+        styled: Line::from("stale"),
+        text: "stale".to_string(),
+        seam: Seam::Break,
+        mapped: true,
+        lead: 0,
+    }]);
+    assert_eq!(app.render_state.cache.line_count(), lines + 1);
+
+    // The next build must drain it (the map/cache guard trips and rebuilds).
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    assert_eq!(
+        app.render_state.cache.line_count(),
+        lines,
+        "the stale line past the transcript must be drained, not counted"
+    );
+}

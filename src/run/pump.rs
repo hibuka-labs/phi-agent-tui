@@ -5,7 +5,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn pump(
     app: &mut App,
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut Terminal<CrosstermBackend<crate::emission::TeeOut<io::Stdout>>>,
     frame_logs: &mut Option<FrameLogs>,
     agent: &Arc<PhiAgent>,
     agent_task: &tokio::task::JoinHandle<()>,
@@ -567,6 +567,21 @@ pub(super) async fn pump(
             // Forensics: what the composer holds at the moment the grid is
             // seen to have moved — the content witness beside the position.
             let draft = app.composer.text();
+            // Emission capture (throttled): the app-side buffer is always
+            // clean, so the witness for the garble is the bytes the renderer
+            // emitted — cut beside this verdict.
+            if let crate::screen_probe::CursorIntegrity::Drifted { expected, actual } = result {
+                let size = terminal.size().unwrap_or(ratatui::layout::Size::new(0, 0));
+                crate::emission::dump_drift(
+                    session_dir,
+                    "band-shift",
+                    &draft,
+                    Some((expected.x, expected.y)),
+                    Some((actual.x, actual.y)),
+                    size.width,
+                    size.height,
+                );
+            }
             tracing::warn!(
                 composer = %draft.chars().take(120).collect::<String>().escape_debug(),
                 composer_ctrl = crate::render::ctrl_count(&draft),
@@ -594,6 +609,18 @@ pub(super) async fn pump(
         let result = probe.classify_next(expected, crate::screen_probe::query_position());
         if result.is_band_shift() {
             let draft = app.composer.text();
+            if let crate::screen_probe::CursorIntegrity::Drifted { expected, actual } = result {
+                let size = terminal.size().unwrap_or(ratatui::layout::Size::new(0, 0));
+                crate::emission::dump_drift(
+                    session_dir,
+                    "band-shift-busy",
+                    &draft,
+                    Some((expected.x, expected.y)),
+                    Some((actual.x, actual.y)),
+                    size.width,
+                    size.height,
+                );
+            }
             tracing::warn!(
                 window = "busy",
                 composer = %draft.chars().take(120).collect::<String>().escape_debug(),

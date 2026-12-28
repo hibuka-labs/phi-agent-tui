@@ -342,21 +342,16 @@ impl App {
         }
         lines.reverse();
 
-        // Include the uncommitted streaming tail, prefixed like `flush_text` would.
-        if let Some((tail, LineKind::Normal)) = self.streaming_tail_lines() {
+        // Include the uncommitted streaming tail, prefixed like `flush_text`
+        // would. Raw text, not the wrapped tail rows — width-wrap seams are
+        // not newlines and must not survive into the copied prose.
+        if let Some((raw, LineKind::Normal)) = self.stream.tail_raw() {
             let prefix = self
                 .stream
                 .pending_agent()
                 .map(|p| format!("[{p}] "))
                 .unwrap_or_default();
-            for (i, line) in tail.iter().enumerate() {
-                let text = if i == 0 && !prefix.is_empty() {
-                    format!("{prefix}{line}")
-                } else {
-                    line.clone()
-                };
-                lines.push(text);
-            }
+            lines.push(format!("{prefix}{raw}"));
         }
 
         lines.join("\n")

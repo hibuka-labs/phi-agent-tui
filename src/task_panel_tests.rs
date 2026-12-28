@@ -659,7 +659,7 @@ fn focused_child_tail_disappears_at_tool_boundary_flush() {
 }
 
 #[test]
-fn focused_child_thought_tail_uses_wrapped_lines() {
+fn focused_child_thought_tail_uses_logical_lines() {
     let mut app = App::new();
     insert_mock_agent(&mut app, "root/pi", "pi", SubAgentStatus::Running);
 
@@ -674,6 +674,43 @@ fn focused_child_thought_tail_uses_wrapped_lines() {
         app.child_stream_tail_raw("root/pi").map(|(_, k)| k),
         Some(LineKind::Thought)
     );
+}
+
+#[test]
+fn panel_lines_are_logical_not_width_wrapped() {
+    // The panel wraps at its own body width; feeding it width-pre-wrapped rows
+    // left the seam remnant alone on its row — `pus|h?`, `ans|wer` mid-word
+    // breaks in the boxed thought (2026-12-28, session 20261228_076dec69).
+    // A no-newline thought is ONE logical line however long.
+    let mut app = App::new();
+    let long: String = "哎".repeat(200); // past any stream wrap width
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ThoughtDelta {
+        session_id: SessionId::new(1),
+        text: long.clone(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    let state = app
+        .thinking_panel_state()
+        .expect("a pending thought panels");
+    assert_eq!(state.lines, vec![long]);
+}
+
+#[test]
+fn panel_lines_keep_hard_breaks_as_rows() {
+    // The other side of the contract: real newlines still split rows (the
+    // paragraph gap must survive the un-wrap).
+    let mut app = App::new();
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::ThoughtDelta {
+        session_id: SessionId::new(1),
+        text: "first paragraph\n\nsecond".to_string(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    let state = app
+        .thinking_panel_state()
+        .expect("a pending thought panels");
+    assert_eq!(state.lines, ["first paragraph", "", "second"]);
 }
 
 // ── writing... hint (10.1 backlog batch) ─────────────────────────────────────

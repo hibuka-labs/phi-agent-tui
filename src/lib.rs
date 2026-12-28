@@ -33,6 +33,8 @@ pub mod clipboard_image;
 mod contained_panic;
 pub mod copy;
 pub mod display;
+pub mod emission;
+pub mod emission_replay;
 pub mod exit_dump;
 pub mod forensics;
 pub mod frame_log;
@@ -55,6 +57,7 @@ pub mod task_view;
 pub mod term_guard;
 pub mod theme;
 mod thinking_hold;
+mod thinking_panel;
 pub mod tips;
 pub mod width_calib;
 

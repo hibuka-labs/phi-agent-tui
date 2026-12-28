@@ -31,6 +31,10 @@ fn rebuild_head(
             visual_map, state, transcript, ctx, held_row, i, &opens, &fold,
         );
     }
+    // The transcript shrank under the cache (a splice dropped tail lines) —
+    // drop the cache lines past the transcript, or their counts keep inflating
+    // `total_rows` and the map/cache guard trips every frame (2026-12-26).
+    state.cache.truncate(transcript.len());
     state.opens = opens;
     state.fold = fold;
 }
@@ -590,20 +594,25 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                     continue;
                 }
                 let j = abs - vbase;
+                // Both sides of the ledger, named: the cache row the screen
+                // shows and the map row the copy reads. Without `map_text` a
+                // split names only one side and conviction is impossible
+                // (2026-12-27's review gap).
+                let truncate = |s: &str| s.chars().take(32).collect::<String>();
+                let map_text = map_texts.get(abs).map(|t| truncate(t)).unwrap_or_default();
                 let src = if abs < head_chrome_rows {
                     "head_chrome".to_string()
                 } else if abs < committed_rows {
                     let (ln, off) = app.render_state.cache.locate(abs - head_chrome_rows);
-                    let truncate = |s: &str| s.chars().take(32).collect::<String>();
                     format!(
                         "cache(ln={ln},off={off},rows={})",
                         app.render_state.cache.row_count(ln)
                     ) + &format!(
-                        " cached_text={:?} transcript_text={:?}",
+                        " row_text={:?} transcript_text={:?}",
                         app.render_state
                             .cache
                             .rows_at(ln)
-                            .and_then(|rows| rows.first())
+                            .and_then(|rows| rows.get(off))
                             .map(|row| truncate(&row.text))
                             .unwrap_or_default(),
                         transcript
@@ -615,7 +624,8 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                     "tail".to_string()
                 };
                 dump.push_str(&format!(
-                    "\n  abs={abs} {src} painted={:?}",
+                    "\n  abs={abs} {src} map_text={:?} painted={:?}",
+                    map_text,
                     painted[j].chars().take(48).collect::<String>()
                 ));
             }

@@ -54,7 +54,8 @@ use crate::task_layout::{self, RowTint, format_time};
 #[cfg(test)]
 use unicode_width::UnicodeWidthStr;
 
-use crate::task_panel::{TaskRow, ThinkingPanelState};
+use crate::task_panel::TaskRow;
+use crate::thinking_panel::ThinkingPanelState;
 
 use crate::task_view::{ActivityKind, TaskRowView};
 
