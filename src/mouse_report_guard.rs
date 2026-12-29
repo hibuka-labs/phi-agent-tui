@@ -188,11 +188,7 @@ fn take_digits(s: &[char], i: usize) -> Option<usize> {
     while matches!(s.get(i), Some(c) if c.is_ascii_digit()) {
         i += 1;
     }
-    if i == start {
-        None
-    } else {
-        Some(i)
-    }
+    if i == start { None } else { Some(i) }
 }
 
 /// True when the whole of `s` is a viable report prefix worth holding: the
@@ -348,7 +344,11 @@ mod tests {
         assert!(first.is_empty(), "partial leaked: {}", text(&first));
         let mut second = chars("2;30M");
         g.filter(&mut second, t0 + Duration::from_millis(50));
-        assert!(second.is_empty(), "completed report leaked: {}", text(&second));
+        assert!(
+            second.is_empty(),
+            "completed report leaked: {}",
+            text(&second)
+        );
     }
 
     /// protects: a held partial whose shape breaks becomes ordinary text
@@ -440,9 +440,10 @@ mod tests {
     #[test]
     fn chords_never_join_the_stream() {
         let mut g = MouseReportGuard::default();
-        let mut batch = vec![
-            Event::Key(KeyEvent::new(KeyCode::Char('['), KeyModifiers::CONTROL)),
-        ];
+        let mut batch = vec![Event::Key(KeyEvent::new(
+            KeyCode::Char('['),
+            KeyModifiers::CONTROL,
+        ))];
         batch.extend(chars("<35;72;30M"));
         g.filter(&mut batch, Instant::now());
         // The chord is untouched; the fragment tail without its `[` root is

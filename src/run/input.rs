@@ -61,8 +61,7 @@ pub(super) async fn drain_input(
     // the composer as visible garbage ("[<35;72;30M…"). Strip whole reports
     // and hold strong trailing prefixes until they complete or expire —
     // before the batch is seen by anything else.
-    app.mouse_report_guard
-        .filter(&mut batch, Instant::now());
+    app.mouse_report_guard.filter(&mut batch, Instant::now());
     let mut has_scroll = false;
     let mut has_key = false;
     let mut has_mouse = false;
