@@ -4,6 +4,28 @@ All notable changes to phi-agent-tui.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-29
+
+### Fixed
+
+- **Keys arrive as keys again on Windows.** `console_input` wraps every
+  raw-mode entry and drops `ENABLE_VIRTUAL_TERMINAL_INPUT` so conhost
+  translates reports into VK / mouse records again instead of byte records
+  that lose the ESC byte and leak `[A` / `[B` fragments into the composer
+  (arrow history, pick filters, Esc). `mouse_report_guard` strips
+  report-shaped key fragments some stacks still deliver as bare characters,
+  and `pick_confirm` refuses junk typed names — `/model` or leaked
+  fragments close the modal without saving instead of writing a model name
+  into `config.json`.
+
+- **Slow screen refresh on slower machines.** The emission ring trimmed its
+  front on every write — an O(cap) copy the renderer paid per span (the
+  crossterm backend writes per changed cell), so a scrolled frame cost
+  writes × 256 KiB of memmove. The trim is amortized over 64 KiB of pushes,
+  and the screen audit (which walked every painted cell per draw) is
+  sampled at 1 Hz — forensics only needs a sample; capture semantics are
+  unchanged.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added
