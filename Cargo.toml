@@ -17,7 +17,7 @@ phi-agent = { version = "0.28.0", features = ["skill", "multi-agent", "shell"] }
 # Chat-TUI component layer (lines / transcript / stream / wrap / viewport /
 # selection / picker / completer / markdown / diff) — pure widgets, no agent
 # semantics (phi-tui's own charter).
-phi-tui = { version = "0.10.0" }
+phi-tui = { version = "0.10.1" }
 # Syntax highlighting (tree-sitter grammars → token spans) for diff rows.
 code-intel = { version = "0.4.0" }
 # Background shell task registry (the quit path shuts it down) + tail reader.

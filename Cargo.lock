@@ -2419,9 +2419,9 @@ dependencies = [
 
 [[package]]
 name = "phi-tui"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3e559fca7672fc1c60608a2329dc38165cfbfe4e0cca130052fc2e516ca5690"
+checksum = "ca6216ad561ac603809c4004ae63ec34c6c236eca783834ead51c4d33cfa5c14"
 dependencies = [
  "crossterm 0.28.1",
  "pulldown-cmark",
