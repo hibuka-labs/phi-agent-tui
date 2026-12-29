@@ -24,10 +24,16 @@ use serde::Serialize;
 /// Bytes kept for replay. One draw is a few KiB of cursor moves and cells; a
 /// few dozen draws cover the run-up to a desync without unbounded growth.
 const RING_CAP: usize = 1 << 18; // 256 KiB
+/// Trim slack: the ring may overshoot the cap by this much before the front is
+/// drained. The renderer writes per span — thousands of `write` calls per
+/// scrolled frame — and the front trim is an O(cap) copy, so trimming on every
+/// write made each frame's cost proportional to `writes × cap`. With slack the
+/// trim runs once per SLACK bytes pushed instead.
+const RING_SLACK: usize = 1 << 16; // 64 KiB
 
-/// The ring is a plain tail buffer: push, then trim the front past the cap. A
-/// draw is batched (`write` is called per span, not per byte), so the drain is
-/// rare and cheap.
+/// The ring is a plain tail buffer: push, then trim the front past cap + slack.
+/// The trim is an O(cap) front copy, so it is amortized over `RING_SLACK` bytes
+/// of pushes rather than paid per `write`.
 #[derive(Default)]
 struct Ring {
     buf: Vec<u8>,
@@ -36,7 +42,7 @@ struct Ring {
 impl Ring {
     fn push(&mut self, bytes: &[u8]) {
         self.buf.extend_from_slice(bytes);
-        if self.buf.len() > RING_CAP {
+        if self.buf.len() > RING_CAP + RING_SLACK {
             let drop = self.buf.len() - RING_CAP;
             self.buf.drain(..drop);
         }

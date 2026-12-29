@@ -226,7 +226,22 @@ fn is_vertical_border(sym: &str) -> bool {
 /// Audit the frame the app just painted. Called once per draw, right after
 /// `render::draw` filled the buffer — the last witness before the bytes leave
 /// for the terminal.
+/// Audit the frame just painted. Forensics only needs a sample, but the walk
+/// touches every painted cell (`symbol().to_string()` per cell) — a per-frame
+/// cost proportional to the screen. Gate it to at most once a second so a
+/// scrolled frame does not pay for the whole-buffer walk on every draw.
 pub fn audit_buffer(buf: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> usize {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST_RUN_MS: AtomicU64 = AtomicU64::new(0);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let last = LAST_RUN_MS.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(last) < 1_000 {
+        return 0;
+    }
+    LAST_RUN_MS.store(now_ms, Ordering::Relaxed);
     let rows = collect_rows(area.width, area.height, |x, y| {
         buf.cell((x, y))
             .map(|c| (c.symbol().to_string(), c.cell_width()))
