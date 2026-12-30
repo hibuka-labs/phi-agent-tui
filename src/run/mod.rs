@@ -818,7 +818,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                     // P2 (design notes/design/child-exit-loss.md): one honest
                     // line at the exit — informed, never blocking.
                     println!(
-                        "phimint: {lost_children} sub-agent(s) were lost at exit; their reports can never arrive; the next resume discloses them."
+                        "{lost_children} sub-agent(s) were lost at exit; their reports can never arrive; the next resume discloses them."
                     );
                 }
                 tracing::info!("tui: guard dropped, replaying session to restored terminal");
@@ -920,7 +920,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                         drop(_guard);
                         if lost_children > 0 {
                             println!(
-                                "phimint: {lost_children} sub-agent(s) were lost at exit; their reports can never arrive; the next resume discloses them."
+                                "{lost_children} sub-agent(s) were lost at exit; their reports can never arrive; the next resume discloses them."
                             );
                         }
                         // T12: same degrade as the quit arm — a panicking
