@@ -71,6 +71,7 @@ pub(crate) fn mock_bg_entry(
         finished_at: None,
         output_tail: String::new(),
         consumed: false,
+        watchdog: Default::default(),
     }
 }
 
@@ -96,6 +97,7 @@ pub(crate) fn track_bg(app: &mut App, entry: &super::app::BackgroundTaskEntry) {
         stopped_by_agent: false,
         stopped_by: None,
         output_spill: None,
+        watchdog: Default::default(),
     };
     app.bg_wake.observe(std::slice::from_ref(&snap));
 }
@@ -121,6 +123,7 @@ pub(crate) fn track_bg_stopped(app: &mut App, id: &str, command: &str, kill: &st
         stopped_by_agent: true,
         stopped_by: Some(kill.to_string()),
         output_spill: None,
+        watchdog: Default::default(),
     };
     let _ = &mut snap;
     app.bg_wake.observe(std::slice::from_ref(&snap));

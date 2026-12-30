@@ -142,6 +142,7 @@ fn task_rows_put_sub_agents_before_background_tasks() {
             finished_at: None,
             output_tail: String::new(),
             consumed: false,
+            watchdog: Default::default(),
         },
     );
 

@@ -363,9 +363,24 @@ impl App {
                 finished_at: None,
                 output_tail: String::new(),
                 consumed: false,
+                watchdog: Default::default(),
             });
 
             let task = self.background_tasks.get_mut(&snap.id).unwrap();
+            // The watchdog eye's facts ride the same reconcile tick (badge,
+            // state-bar counters, pinned notes — watchdog-focus §6).
+            if task.watchdog.notes != snap.watchdog.notes
+                || task.watchdog.note_overflow != snap.watchdog.note_overflow
+                || task.watchdog.silent_count != snap.watchdog.silent_count
+                || task.watchdog.err_count != snap.watchdog.err_count
+                || task.watchdog.batches != snap.watchdog.batches
+                || task.watchdog.degraded != snap.watchdog.degraded
+                || task.watchdog.armed_once != snap.watchdog.armed_once
+                || task.watchdog.alive != snap.watchdog.alive
+            {
+                task.watchdog = snap.watchdog.clone();
+                changed = true;
+            }
             // Consumption flips independently of status (task_output fetch).
             if task.consumed != snap.consumed {
                 task.consumed = snap.consumed;

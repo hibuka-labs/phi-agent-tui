@@ -131,6 +131,9 @@ pub struct BackgroundTaskEntry {
     /// Consumed tasks' registry entries are GC-eligible immediately; the wake
     /// still reports them (from its tail copy), it just won't ask for a fetch.
     pub consumed: bool,
+    /// The watchdog eye's presentation facts (badge, state-bar counters,
+    /// pinned notes) — mirrored per reconcile tick (watchdog-focus §6).
+    pub watchdog: phi_kernel_tools::watchdog::WatchdogSummary,
 }
 
 impl BackgroundTaskEntry {
@@ -670,6 +673,10 @@ pub struct App {
     /// code (`phi_agent::bg_wake`), the bg sibling of the child fan-in
     /// router. The panel map above asks it before reaping (`owes_report`).
     pub(crate) bg_wake: BgWakeRouter,
+    /// The long-run watchdog's dispatch (`phi_agent::watchdog`): the judge
+    /// side; the eyes ride the registry entries (watchdog-focus §3). Set by
+    /// the product shell; `None` = the watchdog is not wired this run.
+    pub(crate) watchdog_service: Option<phi_agent::WatchdogService>,
     /// Rotating tips pool: built-in defaults, replaced when a cloud fetch
     /// delivers a new content version. Empty when `ui.tips.enabled` is false.
     pub(crate) tips: Vec<TipItem>,
@@ -775,6 +782,7 @@ impl App {
             background_registry: None,
             background_tasks: BTreeMap::new(),
             bg_wake: BgWakeRouter::new(),
+            watchdog_service: None,
             tips: Vec::new(),
             tip_index: 0,
             tokens_in: 0,

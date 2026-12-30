@@ -98,9 +98,10 @@ pub fn bg_glyph(status: &BackgroundTaskStatus) -> (&'static str, RowTint) {
 
 /// The task list's type vocabulary — one tag per task kind, shown in its
 /// own fixed column so a row's type never rides its name's content. Monitor
-/// is the next kind (watchdog-focus design): a variant plus a tag arm is
-/// the whole landing cost. ASCII words only (the width policy keeps
-/// ambiguous-width glyphs out of the grid).
+/// is the long-run watchdog's flip (watchdog-focus §6, A case): a background
+/// row that armed its eye flips `shell` -> `monitor` once and never back —
+/// identity stays after death, state rides the badge. ASCII words only (the
+/// width policy keeps ambiguous-width glyphs out of the grid).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TaskKind {
     Shell,
@@ -118,6 +119,15 @@ pub(crate) fn kind_tag(kind: TaskKind) -> &'static str {
     }
 }
 
+/// How many eyes are visibly watching (the `· N watched` count): an eye
+/// counts only while its badge shows (watch or degraded) — a flood-closed
+/// eye watches nothing and must not pad the count (smoke 20261231_a8b47966).
+pub fn watched_eyes<'a>(
+    summaries: impl Iterator<Item = &'a phi_kernel_tools::watchdog::WatchdogSummary>,
+) -> usize {
+    summaries.filter(|w| w.badge().is_some()).count()
+}
+
 /// One-word status for a background row's activity cell / tail title.
 pub fn bg_status_word(status: &BackgroundTaskStatus) -> &'static str {
     match status {
@@ -127,6 +137,55 @@ pub fn bg_status_word(status: &BackgroundTaskStatus) -> &'static str {
         BackgroundTaskStatus::Cancelled => "cancelled",
         BackgroundTaskStatus::Error(_) => "error",
     }
+}
+
+// ── Watchdog presentation (watchdog-focus §6) ─────────────────────────────
+//
+// The badge rides the activity cell's tail (state lives in the badge, the
+// type column carries identity). Every string here is ASCII punctuation —
+// the grid's width policy rejects ambiguous-width glyphs (§8 pit #6).
+
+use phi_kernel_tools::watchdog::WatchdogSummary;
+
+/// The activity cell with the watchdog badge at its tail (`watch` /
+/// `degraded` / none).
+pub fn activity_with_badge(activity: &str, badge: Option<&str>) -> String {
+    match badge {
+        Some(b) if !activity.is_empty() => format!("{activity} | {b}"),
+        Some(b) => b.to_string(),
+        None => activity.to_string(),
+    }
+}
+
+/// The row-detail state bar (§6): `watch | armed 1m20s | batches 2 |
+/// notes 1 | err 0`.
+pub fn watchdog_state_bar(summary: &WatchdogSummary, armed_for: Duration) -> String {
+    let badge = summary.badge().unwrap_or("-");
+    format!(
+        "{badge} | armed {} | batches {} | notes {} | err {}",
+        format_time(armed_for),
+        summary.batches,
+        summary.notes.len() + summary.note_overflow,
+        summary.err_count,
+    )
+}
+
+/// The row detail's pinned head (§6): the state bar, every note the eye
+/// said (at most 8) and the fold counters — why it stayed silent leaves a
+/// trace too. Prepended above the command output tail, which never changes.
+pub fn watchdog_detail_head(summary: &WatchdogSummary, armed_for: Duration) -> Vec<String> {
+    let mut lines = vec![watchdog_state_bar(summary, armed_for)];
+    lines.extend(summary.notes.iter().cloned());
+    if summary.note_overflow > 0 {
+        lines.push(format!("... {} more note(s)", summary.note_overflow));
+    }
+    if summary.silent_count > 0 {
+        lines.push(format!(
+            "silent: {} batch(es) folded without asking",
+            summary.silent_count
+        ));
+    }
+    lines
 }
 
 /// Display-column budget of the error summary inside `FAILED (…)`.
@@ -336,12 +395,15 @@ pub fn fit_lead(lead: &LeadPieces, width: usize) -> StatusFit {
 /// count plus the unacked-failure badge (`· k new`, D10). Lives here with the
 /// rest of the string table — the `·` is a deliberate design glyph (CJK-
 /// ambiguous width; every consumer measures with display columns).
-pub fn panel_title(total: usize, unacked_failures: usize) -> String {
-    if unacked_failures > 0 {
-        format!("Tasks ({total}) · {unacked_failures} new")
-    } else {
-        format!("Tasks ({total})")
+pub fn panel_title(total: usize, watched: usize, unacked_failures: usize) -> String {
+    let mut title = format!("Tasks ({total})");
+    if watched > 0 {
+        title.push_str(&format!(" · {watched} watched"));
     }
+    if unacked_failures > 0 {
+        title.push_str(&format!(" · {unacked_failures} new"));
+    }
+    title
 }
 
 /// Content rows inside the task frame at full size (6 + 1 border = 7).

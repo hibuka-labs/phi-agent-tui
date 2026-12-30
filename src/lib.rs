@@ -61,6 +61,7 @@ pub mod theme;
 mod thinking_hold;
 mod thinking_panel;
 pub mod tips;
+pub mod watchdog;
 pub mod width_calib;
 
 pub use app::PendingImage;

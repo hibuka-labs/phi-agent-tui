@@ -137,6 +137,7 @@ fn running_bg_task_with_timeout(app: &mut App, id: &str, command: &str, timeout_
             finished_at: None,
             output_tail: String::new(),
             consumed: false,
+            watchdog: Default::default(),
         },
     );
 }

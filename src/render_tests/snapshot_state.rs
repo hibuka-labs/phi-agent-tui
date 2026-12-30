@@ -211,6 +211,7 @@ fn task_panel_lists_background_tasks_as_rows() {
             finished_at: None,
             output_tail: String::new(),
             consumed: false,
+            watchdog: Default::default(),
         },
     );
     assert!(app.should_show_task_panel(), "sub-agent opens the panel");
@@ -251,6 +252,7 @@ fn task_panel_lists_background_tasks_as_rows() {
             finished_at: None,
             output_tail: String::new(),
             consumed: false,
+            watchdog: Default::default(),
         },
     );
     assert!(
@@ -279,6 +281,7 @@ fn focused_background_row_shows_the_live_tail() {
             finished_at: None,
             output_tail: "hello from the build\nstill compiling".to_string(),
             consumed: false,
+            watchdog: Default::default(),
         },
     );
     app.push_system("root transcript text");

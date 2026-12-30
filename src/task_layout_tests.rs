@@ -370,8 +370,10 @@ fn window_offset_keeps_every_row_reachable() {
 
 #[test]
 fn panel_title_badge_only_while_unacked() {
-    assert_eq!(panel_title(4, 0), "Tasks (4)");
-    assert_eq!(panel_title(4, 2), "Tasks (4) · 2 new");
+    assert_eq!(panel_title(4, 0, 0), "Tasks (4)");
+    assert_eq!(panel_title(4, 3, 0), "Tasks (4) · 3 watched");
+    assert_eq!(panel_title(4, 0, 2), "Tasks (4) · 2 new");
+    assert_eq!(panel_title(4, 3, 2), "Tasks (4) · 3 watched · 2 new");
 }
 
 // ── row columns ──────────────────────────────────────────────────────────
@@ -444,4 +446,108 @@ fn cells_fit_their_column_cjk_included() {
     assert_eq!(cut, "abc...");
     let cjk = cell("分析报告", 6, Elide::Tail { sep: None });
     assert_eq!(w(&cjk), 6);
+}
+
+/// A summary with pinned notes, overflow and folds.
+fn watchdog_summary_fixture() -> phi_kernel_tools::watchdog::WatchdogSummary {
+    phi_kernel_tools::watchdog::WatchdogSummary {
+        armed_once: true,
+        alive: true,
+        armed_at: None,
+        batches: 5,
+        judge_count: 2,
+        notes: (0..8).map(|i| format!("note {i}")).collect(),
+        note_overflow: 2,
+        silent_count: 3,
+        err_count: 1,
+        degraded: true,
+        stopped: false,
+    }
+}
+
+/// Value: protects=the row-detail head (watchdog-focus §9 card "徽标/态条/
+///   注释钉顶"): state bar first, every eye note pinned (8) plus the fold
+///   counters — why it stayed silent leaves a trace too. fails_when=the
+///   three-layer presentation drifts. seam=pure strings.
+#[test]
+fn watchdog_detail_head_pins_state_bar_notes_and_folds() {
+    let summary = watchdog_summary_fixture();
+    let head = watchdog_detail_head(&summary, Duration::from_secs(80));
+    // State bar first: badge | armed age | batches | notes | err.
+    assert_eq!(
+        head[0],
+        "degraded | armed 1m20s | batches 5 | notes 10 | err 1"
+    );
+    // All 8 pinned notes, in order.
+    for (i, line) in head[1..9].iter().enumerate() {
+        assert_eq!(line, &format!("note {i}"));
+    }
+    // Then the folds: note overflow + silent count.
+    assert_eq!(head[9], "... 2 more note(s)");
+    assert_eq!(head[10], "silent: 3 batch(es) folded without asking");
+    assert_eq!(head.len(), 11);
+}
+
+/// Value: protects=the copy discipline (watchdog-focus §9 card "文案语言守卫"
+///   and §8 pit #6): every watchdog string in the grid is ASCII punctuation —
+///   em-dash / middle-dot / CJK width classes trip the width guard — and no
+///   banned wire vocabulary leaks in. fails_when=禁词/宽字形 appear.
+#[test]
+fn watchdog_grid_strings_are_ascii_and_banned_word_free() {
+    let summary = watchdog_summary_fixture();
+    let samples = [
+        watchdog_state_bar(&summary, Duration::from_secs(80)),
+        activity_with_badge("running", Some("watch")),
+        activity_with_badge("running", Some("degraded")),
+        activity_with_badge("done", None),
+    ];
+    let mut all = watchdog_detail_head(&summary, Duration::ZERO);
+    all.extend(samples);
+    for s in &all {
+        assert!(s.is_ascii(), "non-ASCII in grid string: {s}");
+        let lowered = s.to_ascii_lowercase();
+        for banned in ["task_id", "monitor", "focus", "judge"] {
+            assert!(
+                !lowered.contains(banned),
+                "`{banned}` leaked into grid copy: {s}"
+            );
+        }
+    }
+    // The badge vocabulary is exactly the design's three states.
+    let empty = phi_kernel_tools::watchdog::WatchdogSummary::default();
+    assert_eq!(empty.badge(), None);
+    let live = watchdog_summary_fixture();
+    assert_eq!(live.badge(), Some("degraded"));
+    let mut watch = watchdog_summary_fixture();
+    watch.degraded = false;
+    assert_eq!(watch.badge(), Some("watch"));
+}
+
+/// Value: protects=the watched count's meaning (smoke 20261231_a8b47966):
+///   "N watched" counts eyes with a visible badge (watch or degraded) — a
+///   flood-closed eye watches nothing and must not pad the count.
+///   fails_when=a stopped or unarmed eye counts as watched.
+#[test]
+fn watched_counts_only_visible_badges() {
+    use phi_kernel_tools::watchdog::WatchdogSummary;
+    let watching = WatchdogSummary {
+        armed_once: true,
+        alive: true,
+        ..Default::default()
+    };
+    let impaired = WatchdogSummary {
+        armed_once: true,
+        alive: true,
+        degraded: true,
+        ..Default::default()
+    };
+    let flood_stopped = WatchdogSummary {
+        armed_once: true,
+        alive: true,
+        stopped: true,
+        ..Default::default()
+    };
+    let unarmed = WatchdogSummary::default();
+    let n = watched_eyes([watching, impaired, flood_stopped, unarmed].iter());
+    assert_eq!(n, 2, "watch + degraded count; stopped and unarmed do not");
 }

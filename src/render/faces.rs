@@ -150,7 +150,8 @@ pub(super) fn render_frame_face(f: &mut Frame, app: &mut App, area: Rect) {
 
     // Title: the live row count plus the unacked-failure badge (cleared on
     // entry — D10). The wording lives with the string table.
-    let title = task_layout::panel_title(total, app.task_panel.unacked_failures.len());
+    let watched = task_layout::watched_eyes(app.background_tasks.values().map(|e| &e.watchdog));
+    let title = task_layout::panel_title(total, watched, app.task_panel.unacked_failures.len());
     // #3 任务面板框只留上边框: the frame keeps its top rule only — the rows
     // read as a section under that rule, not as a box. The title rides that
     // one rule, flanked by a rule stub and inset from the panel's endpoints
@@ -234,7 +235,21 @@ pub(super) fn render_bg_tail(f: &mut Frame, app: &App, area: Rect, task_id: &str
     let inner_w = area.width.saturating_sub(2).max(1) as usize;
     // Logical lines (the log's own line breaks) — TailPanel wraps them at its
     // body width; pre-wrapping here at a different width left seam remnants.
-    let lines: Vec<String> = entry.output_tail.lines().map(str::to_string).collect();
+    let mut lines: Vec<String> = entry.output_tail.lines().map(str::to_string).collect();
+    // Watchdog head (watchdog-focus §6): the state bar then every note the
+    // eye said (at most 8 + fold counters) PINNED above the output tail —
+    // the tail base itself never changes.
+    if entry.watchdog.armed_once {
+        let armed_for = entry
+            .watchdog
+            .armed_at
+            .map(|at| at.elapsed())
+            .unwrap_or_default();
+        let mut head = task_layout::watchdog_detail_head(&entry.watchdog, armed_for);
+        head.push(String::new());
+        head.append(&mut lines);
+        lines = head;
+    }
     let title = Line::from(vec![
         Span::styled(format!("{glyph} "), Style::default().fg(color)),
         Span::styled(

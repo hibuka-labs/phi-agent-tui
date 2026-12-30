@@ -597,6 +597,7 @@ fn ctrl_c_clear_precedes_background_task_cancel() {
             finished_at: None,
             output_tail: String::new(),
             consumed: false,
+            watchdog: Default::default(),
         },
     );
     app.composer.insert_str("draft");

@@ -33,7 +33,7 @@ pub(crate) enum ActivityKind {
 #[derive(Debug, Clone)]
 pub(crate) struct TaskRowView {
     /// The row's type (task_layout::kind_tag renders it) — the task list
-    /// names the kind explicitly: shell / subagent / …
+    /// names the kind explicitly: shell / subagent / monitor / …
     pub(crate) kind: task_layout::TaskKind,
     /// Glyph table entry (shape), paired with `tint` and the activity text.
     pub(crate) glyph: &'static str,
@@ -142,23 +142,34 @@ impl App {
                     } else {
                         ActivityKind::Verdict
                     };
+                    // The watchdog badge rides the activity tail (watchdog-
+                    // focus §6): state in the badge, identity in the type.
+                    let activity = task_layout::activity_with_badge(
+                        bg_status_word(&task.status),
+                        task.watchdog.badge(),
+                    );
                     (
                         glyph,
                         tint,
                         task.command.clone(),
                         fuse,
-                        bg_status_word(&task.status).to_string(),
+                        activity,
                         kind,
                         false,
                         corpse,
                     )
                 }
             };
+        // B-case ruling (smoke 20261231_00a05757): the row's type is its
+        // true identity (shell / subagent). The eye is an attachment shown
+        // as a badge; "monitor" is never a row kind — it is not a
+        // countable entity, and the A-case flip actively hid live commands.
+        let kind = match &row {
+            TaskRow::SubAgent(_) => task_layout::TaskKind::SubAgent,
+            TaskRow::Background(_) => task_layout::TaskKind::Shell,
+        };
         Some(TaskRowView {
-            kind: match &row {
-                TaskRow::SubAgent(_) => task_layout::TaskKind::SubAgent,
-                TaskRow::Background(_) => task_layout::TaskKind::Shell,
-            },
+            kind,
             glyph,
             tint,
             name,

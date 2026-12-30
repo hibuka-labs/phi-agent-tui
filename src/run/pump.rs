@@ -285,6 +285,32 @@ pub(super) async fn pump(
         *dirty = true;
     }
 
+    // Long-run watchdog (watchdog-focus §4): the eyes' lazy clock, then the
+    // judge's deliveries — comment rows (⚙) and, in wake mode, one
+    // synthetic run on the bg_wake seam. The delivery policy lives in
+    // `phi_agent::watchdog`; this loop only executes the side effects.
+    let watchdog = app.watchdog_pass(Instant::now());
+    for note in watchdog.notes {
+        tracing::info!("tui: watchdog note");
+        app.push_system(&format!("\u{2699} {note}"));
+        *dirty = true;
+    }
+    if let Some((notice, input)) = watchdog.wake {
+        tracing::info!("tui: watchdog wake -> injecting");
+        app.push_system(&format!("\u{2699} {notice}"));
+        if cmd_tx
+            .send(Cmd::Run {
+                input,
+                synthetic: true,
+                images: Vec::new(),
+            })
+            .is_ok()
+        {
+            app.running = true;
+        }
+        *dirty = true;
+    }
+
     // Product panel tick (design §3): canvas subscriptions, lifecycle
     // polls, click drains, root-turn edges, consent — all product state
     // behind one closure; the shell only executes the outcome (notes to

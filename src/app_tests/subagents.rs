@@ -94,6 +94,7 @@ fn root_finish_sweeps_the_corpses_left_behind() {
             finished_at: None,
             output_tail: String::new(),
             consumed: false,
+            watchdog: Default::default(),
         },
     );
     app.mark_sub_agent_finished("root/a", SubAgentStatus::Done);

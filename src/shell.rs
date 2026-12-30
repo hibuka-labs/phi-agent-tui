@@ -731,6 +731,9 @@ pub struct ShellHandles {
     pub session_state: CurrentSession,
     /// Background shell task registry (the quit path shuts it down).
     pub bg_registry: Arc<BackgroundTaskRegistry>,
+    /// The long-run watchdog's dispatch (watchdog-focus §7): judge + mode +
+    /// the registry's eyes. `None` = the watchdog is not wired this run.
+    pub watchdog: Option<phi_agent::WatchdogService>,
     /// Approval queue drained by the approval popup state machine.
     pub approval_rx: mpsc::UnboundedReceiver<ApprovalItem>,
     /// The product pick modal's queue (product-pushed list pickers — the

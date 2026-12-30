@@ -265,6 +265,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
     let ShellHandles {
         session_state,
         bg_registry,
+        watchdog,
         approval_rx,
         pick_rx,
         approval_mode,
@@ -559,6 +560,11 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         app.set_scroll_arrow_guard(scroll_arrow_guard);
         app.set_skill_summaries(skill_summaries);
         app.set_background_registry(bg_registry.clone());
+        // The long-run watchdog's dispatch (watchdog-focus): re-mounted per
+        // App rebuild — the service is clone-cheap (shared `Arc` inside).
+        if let Some(service) = &watchdog {
+            app.set_watchdog_service(service.clone());
+        }
         if let Some(is_consent) = &is_consent {
             app.set_is_consent(Arc::clone(is_consent));
         }
