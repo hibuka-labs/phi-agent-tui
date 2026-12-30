@@ -807,13 +807,20 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                 // SIGKILL all process groups. Must be explicit — executor tasks hold
                 // Arc<Registry> so Drop won't fire.
                 tracing::info!("tui: quit arm, shutting down bg registry");
-                capture_lost_children(&app, &session_dir);
+                let lost_children = capture_lost_children(&app, &session_dir);
                 bg_registry.shutdown();
                 tracing::info!("tui: bg registry shut down, dropping terminal guard");
 
                 // Restore the terminal BEFORE printing so the diagnostic lands in
                 // the normal screen, visible above the next shell prompt.
                 drop(_guard);
+                if lost_children > 0 {
+                    // P2 (design notes/design/child-exit-loss.md): one honest
+                    // line at the exit — informed, never blocking.
+                    println!(
+                        "phimint: {lost_children} sub-agent(s) were lost at exit; their reports can never arrive; the next resume discloses them."
+                    );
+                }
                 tracing::info!("tui: guard dropped, replaying session to restored terminal");
                 // Replay the transcript now that the primary screen is back:
                 // the alt-screen content is gone the instant we left it, and
@@ -906,11 +913,16 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                     }
                     Err(e) => {
                         tracing::warn!(error = %e, "session switch failed, shutting down");
-                        capture_lost_children(&app, &session_dir);
+                        let lost_children = capture_lost_children(&app, &session_dir);
                         bg_registry.shutdown();
                         // Out is out: same replay as the quit arm. Drop the
                         // guard first so the rows land on the primary screen.
                         drop(_guard);
+                        if lost_children > 0 {
+                            println!(
+                                "phimint: {lost_children} sub-agent(s) were lost at exit; their reports can never arrive; the next resume discloses them."
+                            );
+                        }
                         // T12: same degrade as the quit arm — a panicking
                         // exit-dump formatter skips the replay, traced.
                         let replayed =

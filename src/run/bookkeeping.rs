@@ -12,7 +12,8 @@ use phi_agent::{PhiAgent, RuntimeEvent, SessionContext, SessionId, save_turn_log
 /// the next resume discloses, so nobody waits on a report that can never
 /// arrive. Best-effort and non-blocking: a failed write degrades to the old
 /// silent-loss behavior and is traced, never a reason to skip the exit.
-pub(crate) fn capture_lost_children(app: &crate::app::App, session_dir: &std::path::Path) {
+/// Returns how many children were recorded (P2's exit line reads it).
+pub(crate) fn capture_lost_children(app: &crate::app::App, session_dir: &std::path::Path) -> usize {
     use crate::task_layout::SubAgentStatus;
     let lost: Vec<phi_agent::session::lost_children::LostChild> = app
         .sub_agents
@@ -23,22 +24,52 @@ pub(crate) fn capture_lost_children(app: &crate::app::App, session_dir: &std::pa
                 name: path.clone(),
                 status: "running".to_string(),
                 tool_calls: state.events.len(),
+                residual: residual_of(state),
             },
         )
         .collect();
     if lost.is_empty() {
-        return;
+        return 0;
     }
+    let count = lost.len();
     match phi_agent::session::lost_children::write_lost_children(session_dir, &lost) {
         Ok(()) => {
-            tracing::info!(
-                count = lost.len(),
-                "lost-children record written before shutdown"
-            );
+            tracing::info!(count, "lost-children record written before shutdown");
         }
         Err(e) => {
             tracing::warn!(error = %e, "lost-children record failed at shutdown");
         }
+    }
+    count
+}
+
+/// P1 residual (design notes/design/child-exit-loss.md §3.1): the child's
+/// work trail as the parent observed it — its last tool events, bounded at
+/// the framework's per-child budget. The turn-cap path nudges a graceful
+/// wrap-up while alive; at exit this trail is the only work record left.
+fn residual_of(state: &crate::app::SubAgentState) -> Option<String> {
+    use phi_agent::session::lost_children::RESIDUAL_MAX_CHARS;
+    if state.events.is_empty() {
+        return None;
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    for event in state.events.iter().rev().take(8).rev() {
+        let mut summary: String = event.summary.chars().take(160).collect();
+        if event.summary.chars().count() > 160 {
+            summary.push('…');
+        }
+        let line = format!("{}: {}", event.tool_name, summary);
+        used += line.chars().count() + 1;
+        if used > RESIDUAL_MAX_CHARS {
+            break;
+        }
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
     }
 }
 

@@ -103,20 +103,36 @@ fn wake_fires_while_sub_agents_are_running() {
 #[test]
 fn shutdown_capture_records_running_children_only() {
     // Smoke 20261230_3556ac12 fix (design notes/design/child-exit-loss.md):
-    // the exit record captures in-flight children before the kill; terminal
-    // children are not losses and must not be disclosed.
+    // the exit record captures in-flight children before the kill (P1: with
+    // their work trail); terminal children are not losses and must not be
+    // disclosed. The count return feeds P2's exit line.
     let mut app = App::new();
     running_child(&mut app, "root/live");
     running_child(&mut app, "root/finished");
+    if let Some(state) = app.sub_agents.get_mut("root/live") {
+        state.events.push(crate::app::ToolEvent {
+            tool_name: "Read".to_string(),
+            summary: "code-intel/src/lib.rs".to_string(),
+            is_finished: true,
+        });
+    }
     app.mark_sub_agent_finished("root/finished", SubAgentStatus::Done);
     let dir = tempfile::tempdir().unwrap();
-    crate::run::capture_lost_children(&app, dir.path());
+    let count = crate::run::capture_lost_children(&app, dir.path());
+    assert_eq!(
+        count, 1,
+        "P2 reads the count; only the in-flight child counts"
+    );
     let text = std::fs::read_to_string(dir.path().join("lost_children.jsonl"))
         .expect("the in-flight child is recorded");
     assert!(text.contains("root/live"), "{text}");
     assert!(
         !text.contains("root/finished"),
         "terminal children are not losses: {text}"
+    );
+    assert!(
+        text.contains("code-intel/src/lib.rs"),
+        "the residual carries the work trail: {text}"
     );
 }
 
