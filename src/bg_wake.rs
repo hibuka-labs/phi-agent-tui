@@ -28,12 +28,11 @@ impl App {
         let _ = self.reconcile_background_tasks();
         let snapshots = registry.map(|r| r.snapshot_all()).unwrap_or_default();
         // Hold while a root turn is queued or running — including synthetic
-        // turns (the status machine counts, issue #29) — or while sub-agents
-        // run (their fan-in batch may inject). The router owns the rest.
+        // turns (the status machine counts, issue #29). Sub-agent runs no
+        // longer hold (smoke 20261230_3556ac12). The router owns the rest.
         let gates = BgWakeGates {
             turn_in_flight: self.running
                 || matches!(self.status, super::app::AgentStatus::Running { .. }),
-            sub_agents_running: self.running_sub_agents(),
         };
         self.bg_wake
             .take_wake(now, &snapshots, gates)

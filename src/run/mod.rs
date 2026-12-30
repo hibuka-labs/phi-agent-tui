@@ -807,6 +807,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                 // SIGKILL all process groups. Must be explicit — executor tasks hold
                 // Arc<Registry> so Drop won't fire.
                 tracing::info!("tui: quit arm, shutting down bg registry");
+                capture_lost_children(&app, &session_dir);
                 bg_registry.shutdown();
                 tracing::info!("tui: bg registry shut down, dropping terminal guard");
 
@@ -905,6 +906,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
                     }
                     Err(e) => {
                         tracing::warn!(error = %e, "session switch failed, shutting down");
+                        capture_lost_children(&app, &session_dir);
                         bg_registry.shutdown();
                         // Out is out: same replay as the quit arm. Drop the
                         // guard first so the rows land on the primary screen.

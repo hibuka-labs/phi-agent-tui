@@ -82,7 +82,10 @@ fn wake_holds_for_synthetic_turns_too() {
 }
 
 #[test]
-fn wake_holds_while_sub_agents_are_running() {
+fn wake_fires_while_sub_agents_are_running() {
+    // Smoke 20261230_3556ac12: two shells finished while two sub-agents ran —
+    // their report sat held three minutes behind the children. Children are
+    // not in the gate picture at all any more.
     let mut app = App::new();
     insert_bg(
         &mut app,
@@ -92,13 +95,29 @@ fn wake_holds_while_sub_agents_are_running() {
     );
     running_child(&mut app, "root/auth");
     assert!(
-        app.take_bg_wake(std::time::Instant::now()).is_none(),
-        "sub-agents still in flight"
+        app.take_bg_wake(std::time::Instant::now()).is_some(),
+        "children must not embargo the report"
     );
+}
 
-    // Child finishes → the wake is now due.
-    app.mark_sub_agent_finished("root/auth", SubAgentStatus::Done);
-    assert!(app.take_bg_wake(std::time::Instant::now()).is_some());
+#[test]
+fn shutdown_capture_records_running_children_only() {
+    // Smoke 20261230_3556ac12 fix (design notes/design/child-exit-loss.md):
+    // the exit record captures in-flight children before the kill; terminal
+    // children are not losses and must not be disclosed.
+    let mut app = App::new();
+    running_child(&mut app, "root/live");
+    running_child(&mut app, "root/finished");
+    app.mark_sub_agent_finished("root/finished", SubAgentStatus::Done);
+    let dir = tempfile::tempdir().unwrap();
+    crate::run::capture_lost_children(&app, dir.path());
+    let text = std::fs::read_to_string(dir.path().join("lost_children.jsonl"))
+        .expect("the in-flight child is recorded");
+    assert!(text.contains("root/live"), "{text}");
+    assert!(
+        !text.contains("root/finished"),
+        "terminal children are not losses: {text}"
+    );
 }
 
 #[test]
