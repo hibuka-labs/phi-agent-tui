@@ -221,7 +221,10 @@ fn task_panel_lists_background_tasks_as_rows() {
         text.contains("Tasks (2)"),
         "panel counts sub-agents and bg rows:\n{text}"
     );
-    assert!(text.contains("* subagent"), "sub-agent row missing:\n{text}");
+    assert!(
+        text.contains("* subagent"),
+        "sub-agent row missing:\n{text}"
+    );
     assert!(
         text.contains("* shell"),
         "bg row marker+type missing (the type column):\n{text}"
