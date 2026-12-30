@@ -260,7 +260,7 @@ fn background_start_result_is_humanized_with_raw_preserved() {
         details: None,
     }));
     let last = app.transcript.output.last().unwrap();
-    assert_eq!(last.text, "  < background task started (pid 4242)");
+    assert_eq!(last.text, "  < shell task started (pid 4242)");
     match &last.detail {
         Some(LineDetail::Folded { raw, meta_head, .. }) => {
             assert_eq!(

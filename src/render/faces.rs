@@ -65,7 +65,7 @@ pub(super) fn task_row_line(
         Elide::Head
     };
 
-    let mut spans = Vec::with_capacity(5);
+    let mut spans = Vec::with_capacity(6);
     spans.push(Span::styled(
         if v.selected { "> " } else { "  " }.to_string(),
         Style::default().bg(bg),
@@ -74,11 +74,26 @@ pub(super) fn task_row_line(
         format!("{} ", v.glyph),
         Style::default().fg(glyph_color).bg(bg),
     ));
-    spans.push(Span::styled(
-        task_layout::cell(&v.name, name_w, Elide::Head),
-        Style::default().fg(name_color).bg(bg),
-    ));
     if let Some(files_w) = files_w {
+        // The type column (task_layout::kind_tag): shell / subagent / … — a
+        // fixed cell with the same gap discipline as the other columns. The
+        // live face strips columns and shows the name alone.
+        spans.push(Span::styled(
+            format!(
+                "{}{}",
+                task_layout::cell(
+                    task_layout::kind_tag(v.kind),
+                    task_layout::KIND_W,
+                    Elide::Head
+                ),
+                " ".repeat(gap)
+            ),
+            Style::default().fg(faint).bg(bg),
+        ));
+        spans.push(Span::styled(
+            task_layout::cell(&v.name, name_w, Elide::Head),
+            Style::default().fg(name_color).bg(bg),
+        ));
         spans.push(Span::styled(
             format!(
                 "{}{}",
@@ -97,6 +112,10 @@ pub(super) fn task_row_line(
         ));
     } else {
         // Live face: no separator — the same gap after the padded name column.
+        spans.push(Span::styled(
+            task_layout::cell(&v.name, name_w, Elide::Head),
+            Style::default().fg(name_color).bg(bg),
+        ));
         spans.push(Span::styled(" ".repeat(gap), Style::default().bg(bg)));
         spans.push(Span::styled(
             task_layout::cell(&v.activity, act_w, act_mode),
@@ -179,8 +198,8 @@ pub(super) fn render_frame_face(f: &mut Frame, app: &mut App, area: Rect) {
         .max()
         .unwrap_or(0);
     let gap = task_layout::column_gap(inner_w, name_wanted);
-    // marker+" ", glyph+" ", two inter-column gaps.
-    let cols_budget = inner_w.saturating_sub(4 + 2 * gap);
+    // marker+" ", glyph+" ", the type cell, three inter-column gaps.
+    let cols_budget = inner_w.saturating_sub(4 + task_layout::KIND_W + 3 * gap);
     let (name_w, files_w, act_w) = task_layout::column_widths(cols_budget, name_wanted);
 
     // The frame's window over the display set; `view_rows` is recorded so

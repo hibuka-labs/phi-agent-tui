@@ -32,6 +32,9 @@ pub(crate) enum ActivityKind {
 /// frameless live face is the box's row rendering with columns stripped).
 #[derive(Debug, Clone)]
 pub(crate) struct TaskRowView {
+    /// The row's type (task_layout::kind_tag renders it) — the task list
+    /// names the kind explicitly: shell / subagent / …
+    pub(crate) kind: task_layout::TaskKind,
     /// Glyph table entry (shape), paired with `tint` and the activity text.
     pub(crate) glyph: &'static str,
     pub(crate) tint: RowTint,
@@ -152,6 +155,10 @@ impl App {
                 }
             };
         Some(TaskRowView {
+            kind: match &row {
+                TaskRow::SubAgent(_) => task_layout::TaskKind::SubAgent,
+                TaskRow::Background(_) => task_layout::TaskKind::Shell,
+            },
             glyph,
             tint,
             name,

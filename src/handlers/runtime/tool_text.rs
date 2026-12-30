@@ -441,8 +441,8 @@ pub(super) fn bg_start_result_label(summary: &str) -> Option<String> {
         return None;
     }
     match v.get("pid").and_then(serde_json::Value::as_u64) {
-        Some(pid) => Some(format!("background task started (pid {pid})")),
-        None => Some("background task started".to_string()),
+        Some(pid) => Some(format!("shell task started (pid {pid})")),
+        None => Some("shell task started".to_string()),
     }
 }
 

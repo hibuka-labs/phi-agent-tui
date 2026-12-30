@@ -96,6 +96,28 @@ pub fn bg_glyph(status: &BackgroundTaskStatus) -> (&'static str, RowTint) {
     }
 }
 
+/// The task list's type vocabulary — one tag per task kind, shown in its
+/// own fixed column so a row's type never rides its name's content. Monitor
+/// is the next kind (watchdog-focus design): a variant plus a tag arm is
+/// the whole landing cost. ASCII words only (the width policy keeps
+/// ambiguous-width glyphs out of the grid).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TaskKind {
+    Shell,
+    SubAgent,
+}
+
+/// The type column's width in display columns (`subagent` = 8).
+pub(crate) const KIND_W: usize = 8;
+
+/// The kind cell's text.
+pub(crate) fn kind_tag(kind: TaskKind) -> &'static str {
+    match kind {
+        TaskKind::Shell => "shell",
+        TaskKind::SubAgent => "subagent",
+    }
+}
+
 /// One-word status for a background row's activity cell / tail title.
 pub fn bg_status_word(status: &BackgroundTaskStatus) -> &'static str {
     match status {

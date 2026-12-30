@@ -211,7 +211,7 @@ fn the_child_view_holds_the_box_too() {
     );
     app.task_panel.focus = FocusTarget::TaskList("root/searcher".to_string());
     let text = snapshot_text(&mut app, 80, 24);
-    assert!(text.contains("task started: searcher"), "{text}");
+    assert!(text.contains("subagent started: searcher"), "{text}");
     assert!(text.contains("scanning the tree"), "{text}");
     assert!(
         text.contains("second detail only in the box"),

@@ -57,7 +57,7 @@ pub(crate) struct RenderState {
     /// stuck drift names its stale rows once instead of every frame.
     pub drift_reports: u64,
     /// Chrome rows that stand BEFORE the cached head (the focused child
-    /// view's "task started" anchor). They shift `locate` by their count.
+    /// view's "subagent started" anchor). They shift `locate` by their count.
     pub head_chrome: Vec<CachedRow>,
     /// Per-line visual contributions, 1:1 with the committed part of the
     /// visual map. `RowCache::locate` maps visual rows to source rows.

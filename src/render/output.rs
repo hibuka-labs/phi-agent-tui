@@ -247,7 +247,7 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
                 && let Some(id) = focused_agent.as_deref()
                 && let Some(sub) = app.sub_agents.get(id)
             {
-                let anchor = format!("task started: {}", sub.name);
+                let anchor = format!("subagent started: {}", sub.name);
                 state.head_chrome.push(CachedRow {
                     styled: Line::from(Span::styled(
                         anchor.clone(),

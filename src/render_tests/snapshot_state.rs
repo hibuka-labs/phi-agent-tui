@@ -164,8 +164,14 @@ fn snapshot_shows_sub_agent_strip() {
     app.task_panel.touched.insert("root/b".to_string());
     app.task_panel.frame_open = true;
     let text = snapshot_text(&mut app, 80, 24);
-    assert!(text.contains("* a"), "running marker missing:\n{text}");
-    assert!(text.contains("+ b"), "done marker missing:\n{text}");
+    assert!(
+        text.contains("* subagent"),
+        "running row marker+type missing:\n{text}"
+    );
+    assert!(
+        text.contains("+ subagent"),
+        "done row marker+type missing:\n{text}"
+    );
 }
 
 #[test]
@@ -215,7 +221,11 @@ fn task_panel_lists_background_tasks_as_rows() {
         text.contains("Tasks (2)"),
         "panel counts sub-agents and bg rows:\n{text}"
     );
-    assert!(text.contains("* a"), "sub-agent row missing:\n{text}");
+    assert!(text.contains("* subagent"), "sub-agent row missing:\n{text}");
+    assert!(
+        text.contains("* shell"),
+        "bg row marker+type missing (the type column):\n{text}"
+    );
     assert!(
         text.contains("cargo test"),
         "bg row shows the command summary:\n{text}"
