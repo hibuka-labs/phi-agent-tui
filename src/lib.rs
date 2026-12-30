@@ -75,14 +75,14 @@ pub use interaction::{
 pub use run::headless::{HeadlessFinish, HeadlessOutcome, run_headless};
 pub use run::run;
 pub use shell::{
-    ApprovalCopy, CommandAction, CommandFuture, CommandSpec, ConsentProbe, CopyFacts, CopyFlag,
-    CopyMode, CopyNums, CopyOne, CopyPair, CopyRisk, CopyTable, CurrentSession, FrameLogPaths,
-    Keymap, NoticeProbe, PanelTick, PromptFallbackFn, PromptSource, ReopenHook, RouteOutcome,
-    SessionArchivedFn, SessionBoot, SessionBootFn, SessionEndFn, SessionEnumerateFn, SessionIo,
-    SessionRestoreFn, SessionRow, ShellFlow, ShellHandles, ShellSpec, SkillBridge, SkillRebakeFn,
-    SkillRouteFn, StatusFace, SubmitHook, Synthetic, TaskFuture, TickFacts, TickOut, TipsFetchFn,
-    TipsSlot, TitleGenerator, TitleSlot, TitleWriteFn, UpdateCheckFn, UpdateSlot, VisionProbe,
-    Wordmark, WordmarkBuilder,
+    ApprovalCopy, CommandAction, CommandFuture, CommandSpec, CommandTrigger, ConsentProbe,
+    CopyFacts, CopyFlag, CopyMode, CopyNums, CopyOne, CopyPair, CopyRisk, CopyTable,
+    CurrentSession, FrameLogPaths, Keymap, NoticeProbe, PanelTick, PromptFallbackFn, PromptSource,
+    ReopenHook, RouteOutcome, SessionArchivedFn, SessionBoot, SessionBootFn, SessionEndFn,
+    SessionEnumerateFn, SessionIo, SessionRestoreFn, SessionRow, ShellFlow, ShellHandles,
+    ShellSpec, SkillBridge, SkillRebakeFn, SkillRouteFn, StatusFace, SubmitHook, Synthetic,
+    TaskFuture, TickFacts, TickOut, TipsFetchFn, TipsSlot, TitleGenerator, TitleSlot, TitleWriteFn,
+    UpdateCheckFn, UpdateSlot, VisionProbe, Wordmark, WordmarkBuilder, command_shaped,
 };
 pub use theme::{BrandRow, ColorScheme, ShellToken, SpanSpec, Theme};
 pub use tips::{TipItem, TipKind};

@@ -40,6 +40,7 @@ use super::theme::{BrandRow, Theme};
 /// The vocabulary grows with the hooks that steer shell navigation (Quit /
 /// PushView / SwitchSession… arrive with the BandSlot/ViewMode batches);
 /// command answers settle plain or markdown.
+#[derive(Debug)]
 pub enum ShellFlow {
     /// Answered locally: settle the text as a system message — the input
     /// never becomes a model turn.
@@ -48,6 +49,18 @@ pub enum ShellFlow {
     /// but the text crosses the markdown channel so the renderer draws the
     /// formatting (tables especially). The input never becomes a model turn.
     AnswerMarkdown(String),
+    /// Answered locally, and additionally record `record` as conversation
+    /// context — a plain user message for the model's later turns (the
+    /// `!cmd` lane's shape: `display` is the human's copy, `record` is what
+    /// the model should see). The dispatch site owns the delivery channel:
+    /// history append on the classic lane, the steer queue mid-turn. The
+    /// input never becomes a model turn.
+    AnswerAndRecord {
+        /// What the user sees (a system line / message).
+        display: String,
+        /// What the model's history keeps (a user-role message).
+        record: String,
+    },
     /// The name matched but the command declined the input: fall through to
     /// skill routing and a plain turn, exactly like a non-command input.
     Unhandled,
@@ -65,6 +78,18 @@ pub type CommandFuture = Pin<Box<dyn Future<Output = ShellFlow> + Send>>;
 /// serializes commands — a plugin install waits for its confirm popup).
 pub type CommandAction = Arc<dyn Fn(String) -> CommandFuture + Send + Sync>;
 
+/// How a [`CommandSpec`] claims its input — each trigger carries its own
+/// matching shape (mechanism); which trigger a row uses is the product's call.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CommandTrigger {
+    /// `/name args` — the first word names the row, the rest are its args.
+    Slash,
+    /// `!cmd` — a single row owns the channel, and the whole rest of the line
+    /// is one opaque payload (the local-exec lane: everything after `!` is
+    /// command text, never a name to match).
+    Bang,
+}
+
 /// One product slash command (design §5: `commands: Vec<CommandSpec>` —
 /// name + help + hook).
 ///
@@ -75,8 +100,12 @@ pub type CommandAction = Arc<dyn Fn(String) -> CommandFuture + Send + Sync>;
 /// dispatch key (see [`Self::matches`]).
 #[derive(Clone)]
 pub struct CommandSpec {
-    /// Command word without the trigger (`"model"` → `/model`).
+    /// Command word without the trigger (`"model"` → `/model`); the bang row
+    /// has no word — see [`CommandSpec::display`].
     pub name: String,
+    /// The dispatch trigger: which prefix claims the input and how the rest
+    /// matches ([`CommandTrigger`]).
+    pub trigger: CommandTrigger,
     /// One-line help shown in the `/` picker (product copy).
     pub help: String,
     /// Whether the `/` picker lists this row. Listing is product wording:
@@ -97,15 +126,51 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
-    /// A submit is this command's when its first word is exactly `/{name}` —
-    /// `/tools off x` is `tools`, `/toolsx` is not (it falls through to the
-    /// skill router and the model, as it always has).
+    /// A submit is this row's when it matches the trigger's shape. Slash:
+    /// the first word is exactly `/{name}` — `/tools off x` is `tools`,
+    /// `/toolsx` is not (it falls through to the skill router and the model,
+    /// as it always has). Bang: the line starts with `!` — the whole rest is
+    /// the payload.
     pub fn matches(&self, input: &str) -> bool {
-        let Some(rest) = input.trim().strip_prefix('/') else {
-            return false;
-        };
-        rest.split_whitespace().next() == Some(self.name.as_str())
+        match self.trigger {
+            CommandTrigger::Slash => {
+                let Some(rest) = input.trim().strip_prefix('/') else {
+                    return false;
+                };
+                rest.split_whitespace().next() == Some(self.name.as_str())
+            }
+            CommandTrigger::Bang => input.trim().starts_with('!'),
+        }
     }
+
+    /// Whether `input` is shaped for this row's trigger — the send-site gate
+    /// ("is this the command lanes' business at all?"), coarser than
+    /// [`Self::matches`] ("is it THIS row?").
+    pub fn claims(&self, input: &str) -> bool {
+        match self.trigger {
+            CommandTrigger::Slash => input.trim().starts_with('/'),
+            CommandTrigger::Bang => input.trim().starts_with('!'),
+        }
+    }
+
+    /// The row's display face: `/name` for Slash (the picker and the decline
+    /// line), the bare `!` for Bang (the channel itself is the command —
+    /// `name` is not a word).
+    pub fn display(&self) -> String {
+        match self.trigger {
+            CommandTrigger::Slash => format!("/{}", self.name),
+            CommandTrigger::Bang => "!".to_string(),
+        }
+    }
+}
+
+/// The command lanes' input gate at a send site: `/` is command-shaped even
+/// with no product rows (the shell's own built-ins — `/audit` — answer
+/// regardless), while any other trigger claims only when the product
+/// registered a row for it (a feature-off product keeps `!` as plain text).
+pub fn command_shaped(input: &str, commands: &[CommandSpec]) -> bool {
+    let t = input.trim_start();
+    t.starts_with('/') || commands.iter().any(|c| c.claims(t))
 }
 
 /// The `/` picker's data face: skill rows first, then the built-in rows, then
@@ -689,6 +754,7 @@ mod tests {
     fn spec(name: &str) -> CommandSpec {
         CommandSpec {
             name: name.to_string(),
+            trigger: CommandTrigger::Slash,
             help: String::new(),
             in_picker: true,
             action: Arc::new(|_| Box::pin(std::future::ready(ShellFlow::Unhandled))),
@@ -827,5 +893,77 @@ mod tests {
         assert_eq!((copy.mode_badge)(&M::Auto), "auto mode on");
         assert_eq!((copy.mode_badge)(&M::Deny), "deny mode on");
         assert_eq!((copy.mode_notice)(&M::Ask), "Mode: ask - Shift+Tab toggles");
+    }
+
+    // ── The bang trigger (the `!cmd` local-exec lane) ────────────────────────
+
+    fn bang_spec() -> CommandSpec {
+        CommandSpec {
+            name: "!".to_string(),
+            help: String::new(),
+            in_picker: false,
+            action: Arc::new(|_| Box::pin(std::future::ready(ShellFlow::Unhandled))),
+            mid_turn: true,
+            trigger: CommandTrigger::Bang,
+        }
+    }
+
+    /// protects: the bang trigger is whole-rest — one row claims every `!`
+    /// line and the payload is whatever follows, never word-split the way
+    /// `/name` is. fails_when: `!ls -la` must name a row to match, or a `!`
+    /// line fails to claim. no_claim: what the action does with the payload.
+    #[test]
+    fn a_bang_row_claims_every_bang_line_whole_rest() {
+        let s = bang_spec();
+        assert!(s.matches("!ls -la"));
+        assert!(s.matches("  !ls"));
+        assert!(s.matches("!"));
+        assert!(s.matches("!!"));
+        assert!(!s.matches("ls -la"));
+        assert!(!s.matches("/ls"));
+        assert!(!s.matches("hello !ls"));
+    }
+
+    /// protects: `claims` is the send-site gate shape (coarser than
+    /// `matches`) — a Slash row claims any `/` line, a Bang row any `!` line,
+    /// and neither claims plain prose. fails_when: gate and row selection
+    /// blur into one. no_claim: which row wins.
+    #[test]
+    fn claims_gates_by_shape_not_by_name() {
+        let slash = spec("model");
+        assert!(slash.claims("/model"));
+        assert!(slash.claims("/not-a-command"));
+        assert!(!slash.claims("!ls"));
+        assert!(!slash.claims("hello"));
+        let bang = bang_spec();
+        assert!(bang.claims("!ls"));
+        assert!(bang.claims("!"));
+        assert!(!bang.claims("/model"));
+        assert!(!bang.claims("hi"));
+    }
+
+    /// protects: the row's display face names the channel — `/name` for a
+    /// slash row (byte-identical to the old decline line), the bare `!` for
+    /// the bang row (the channel itself is the command; `name` is not a
+    /// word). fails_when: a bang decline reads like a slash name, or a slash
+    /// row loses its `/name`. no_claim: the sentence around the name.
+    #[test]
+    fn display_names_the_channel() {
+        assert_eq!(spec("model").display(), "/model");
+        assert_eq!(bang_spec().display(), "!");
+    }
+
+    /// protects: the send-site gate — `/` is command-shaped even with no
+    /// product rows (the shell's own built-ins answer regardless), while `!`
+    /// claims only when the product registered a bang row. fails_when: a
+    /// feature-off product loses `!`-prefixed prose to a phantom command
+    /// lane, or `/` stops gating with an empty table.
+    /// no_claim: the lanes' downstream behavior.
+    #[test]
+    fn command_shaped_is_slash_always_and_bang_only_with_a_row() {
+        assert!(command_shaped("/x", &[]));
+        assert!(!command_shaped("!x", &[]));
+        assert!(command_shaped("!x", &[bang_spec()]));
+        assert!(!command_shaped("hello", &[bang_spec()]));
     }
 }

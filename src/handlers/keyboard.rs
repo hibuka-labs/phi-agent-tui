@@ -441,9 +441,9 @@ impl App {
                     }
                 } else {
                     self.composer.clear();
-                    // Same `/` face as Enter-while-running: a command takes
-                    // no chips.
-                    let images = if text.trim_start().starts_with('/') {
+                    // Same command face as Enter-while-running: a `/` or `!`
+                    // command takes no chips.
+                    let images = if text.trim_start().starts_with(['/', '!']) {
                         Vec::new()
                     } else {
                         self.take_pending_images()
@@ -474,10 +474,10 @@ impl App {
                     } else {
                         let text = self.composer.text();
                         self.composer.clear();
-                        // A `/` command cannot carry chips (the held-command
-                        // lane has no message to attach them to) — they stay
-                        // on the row for the next message.
-                        let images = if text.trim_start().starts_with('/') {
+                        // A `/` or `!` command cannot carry chips (the
+                        // held-command lane has no message to attach them to)
+                        // — they stay on the row for the next message.
+                        let images = if text.trim_start().starts_with(['/', '!']) {
                             Vec::new()
                         } else {
                             self.take_pending_images()

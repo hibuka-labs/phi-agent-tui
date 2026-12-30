@@ -536,3 +536,74 @@ mod steer_wire_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+// ── The `!cmd` local-exec lane (AnswerAndRecord) ────────────────────────────
+
+#[cfg(test)]
+mod command_dispatch_tests {
+    use super::super::*;
+    use crate::shell::{CommandAction, CommandFuture, CommandSpec, CommandTrigger, ShellFlow};
+
+    fn record_action(display: &str, record: &str) -> CommandAction {
+        let display = display.to_string();
+        let record = record.to_string();
+        Arc::new(move |_: String| {
+            let display = display.clone();
+            let record = record.clone();
+            Box::pin(std::future::ready(ShellFlow::AnswerAndRecord {
+                display,
+                record,
+            })) as CommandFuture
+        })
+    }
+
+    /// protects: the classic lane's `AnswerAndRecord` — the record lands in
+    /// the session history as a user message before the system answer
+    /// settles, and the input never becomes a model turn (the stub panics on
+    /// any model call). fails_when: the record is dropped, the dispatch
+    /// falls through (returns false / runs a turn), or the answer misses the
+    /// settle channel. no_claim: the display copy.
+    #[tokio::test]
+    async fn the_classic_lane_records_context_before_settling() {
+        let agent = test_llm::stub_agent();
+        let session = agent.create_session().await;
+        let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+        let bang = CommandSpec {
+            name: "!".to_string(),
+            trigger: CommandTrigger::Bang,
+            help: String::new(),
+            in_picker: false,
+            action: record_action("shown", "$ ls\nhi"),
+            mid_turn: false,
+        };
+        assert!(dispatch_command("!ls", &agent, &session, &[bang], &event_tx).await);
+        let ev = event_rx.recv().await.expect("the action answers");
+        assert!(
+            matches!(&ev, TuiEvent::SystemMessage(s) if s == "shown"),
+            "got {ev:?}"
+        );
+        let msgs = agent
+            .runtime()
+            .get_messages(&session)
+            .await
+            .expect("history");
+        match msgs.last().expect("the record was appended") {
+            ChatMessage::User { content, .. } => {
+                assert!(content.contains("$ ls\nhi"), "{content:?}");
+            }
+            other => panic!("the record must land as a user message, got {other:?}"),
+        }
+    }
+
+    /// protects: an input the table does not claim falls through to the
+    /// model-turn path (`false`) — the dispatch never swallows prose.
+    /// fails_when: plain text settles as a command. no_claim: the
+    /// fall-through's own behavior.
+    #[tokio::test]
+    async fn unclaimed_input_falls_through_to_a_turn() {
+        let agent = test_llm::stub_agent();
+        let session = agent.create_session().await;
+        let (event_tx, _event_rx) = mpsc::unbounded_channel();
+        assert!(!dispatch_command("please fix the bug", &agent, &session, &[], &event_tx).await);
+    }
+}

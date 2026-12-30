@@ -17,6 +17,9 @@ mod resume_replay;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) mod test_llm;
+
 #[allow(unused_imports)]
 pub(super) use {agent_loop::*, bookkeeping::*, input::*, notices::*, pump::*, resume_replay::*};
 

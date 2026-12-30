@@ -108,43 +108,14 @@ pub(super) async fn agent_loop(
                 synthetic: synthetic_run,
                 images: pending_images,
             } => {
-                // Product command face (T5d): a `/name` submit is offered to
-                // the product's command table first — local semantics,
-                // settled via SystemMessage (no turn_number), never a model
-                // turn. Commands serialize on this loop, so the socket board
-                // sees one at a time; a plugin install blocks here until the
-                // human answers its full-facts confirm popup. Synthetic input
-                // (machine-composed) is never offered: a child report that
-                // happens to start with "/" must not become a command.
-                if !synthetic_run && let Some(spec) = commands.iter().find(|c| c.matches(&input)) {
-                    // T12: a panicking command action degrades to
-                    // `ShellFlow::Unhandled` — the input falls through to skill
-                    // routing and a plain turn, exactly like a declined
-                    // command; traced via the flipbook channel.
-                    let (flow, degraded) = hook_guard_async(
-                        "spec.action",
-                        {
-                            let action = Arc::clone(&spec.action);
-                            let input = input.clone();
-                            move || action(input)
-                        },
-                        ShellFlow::Unhandled,
-                    )
-                    .await;
-                    if let Some(hook) = degraded {
-                        let _ = event_tx.send(TuiEvent::Degrade(hook));
-                    }
-                    match flow {
-                        ShellFlow::Answer(text) => {
-                            let _ = event_tx.send(TuiEvent::SystemMessage(text));
-                            continue;
-                        }
-                        ShellFlow::AnswerMarkdown(text) => {
-                            let _ = event_tx.send(TuiEvent::SystemMarkdown(text));
-                            continue;
-                        }
-                        ShellFlow::Unhandled => {}
-                    }
+                // Product command face (T5d): a command-shaped submit is
+                // offered to the product's command table first. Synthetic
+                // input (machine-composed) is never offered: a child report
+                // that happens to start with "/" must not become a command.
+                if !synthetic_run
+                    && dispatch_command(&input, &agent, &session, &commands, &event_tx).await
+                {
+                    continue;
                 }
                 // No name match, or `ShellFlow::Unhandled` (the name matched
                 // but the command declined the input): fall through to skill
@@ -444,4 +415,66 @@ pub(crate) fn steer_wire_parts(
     let (attachments, warnings) = attachments_from(&entry.images);
     let body = body_with_image_labels(&entry.text, &entry.images);
     (body, attachments, warnings)
+}
+
+/// One `Cmd::Run`'s command-face ride (T5d): the input is offered to the
+/// product's command table first — local semantics, settled via
+/// SystemMessage (no turn_number), never a model turn. Commands serialize on
+/// the agent loop, so the socket board sees one at a time; a plugin install
+/// blocks here until the human answers its full-facts confirm popup.
+///
+/// [`ShellFlow::AnswerAndRecord`]'s record half lands in the session history
+/// as a plain user message before the answer settles (the `!cmd` lane: what
+/// the model keeps and what the user sees are different halves).
+///
+/// Returns `true` when the input was a command and is settled. `false` = no
+/// name match, or [`ShellFlow::Unhandled`] (the name matched but the command
+/// declined the input): fall through to skill routing and a plain turn,
+/// exactly like a non-command input.
+pub(super) async fn dispatch_command(
+    input: &str,
+    agent: &Arc<PhiAgent>,
+    session: &SessionId,
+    commands: &[CommandSpec],
+    event_tx: &mpsc::UnboundedSender<TuiEvent>,
+) -> bool {
+    let Some(spec) = commands.iter().find(|c| c.matches(input)) else {
+        return false;
+    };
+    // T12: a panicking command action degrades to `ShellFlow::Unhandled` —
+    // the input falls through to skill routing and a plain turn, exactly
+    // like a declined command; traced via the flipbook channel.
+    let (flow, degraded) = hook_guard_async(
+        "spec.action",
+        {
+            let action = Arc::clone(&spec.action);
+            let input = input.to_string();
+            move || action(input)
+        },
+        ShellFlow::Unhandled,
+    )
+    .await;
+    if let Some(hook) = degraded {
+        let _ = event_tx.send(TuiEvent::Degrade(hook));
+    }
+    match flow {
+        ShellFlow::Answer(text) => {
+            let _ = event_tx.send(TuiEvent::SystemMessage(text));
+            true
+        }
+        ShellFlow::AnswerMarkdown(text) => {
+            let _ = event_tx.send(TuiEvent::SystemMarkdown(text));
+            true
+        }
+        ShellFlow::AnswerAndRecord { display, record } => {
+            // Record first: the model's context is the durable half; a failed
+            // append degrades to a warn (the command itself did run).
+            if let Err(err) = agent.runtime().add_user_message(session, record).await {
+                tracing::warn!(%err, "command record failed to land in history");
+            }
+            let _ = event_tx.send(TuiEvent::SystemMessage(display));
+            true
+        }
+        ShellFlow::Unhandled => false,
+    }
 }
