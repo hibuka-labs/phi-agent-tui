@@ -448,17 +448,17 @@ fn tool_args_humanize_durations_and_flags() {
     // Durations speak the unit a human would say; set flags are the bare
     // adjective they are.
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "TaskOutput",
-        r#"{"task_id":"bg_84bb8d8c","timeout_ms":180000,"wait":true}"#,
+        "Shell",
+        r#"{"command":"build","background":true,"timeout_ms":180000}"#,
     )));
     // Sub-minute and odd milliseconds keep the honest `ms`/`s` spelling.
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "TaskOutput",
-        r#"{"task_id":"bg_1","timeout_ms":12000}"#,
+        "Shell",
+        r#"{"command":"build","background":true,"timeout_ms":12000}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "TaskOutput",
-        r#"{"task_id":"bg_2","timeout_ms":500}"#,
+        "Shell",
+        r#"{"command":"build","timeout_ms":500}"#,
     )));
     let texts: Vec<&str> = app
         .transcript
@@ -469,9 +469,9 @@ fn tool_args_humanize_durations_and_flags() {
     assert_eq!(
         texts,
         vec![
-            "* TaskOutput  bg_84bb8d8c  timeout=3m  wait",
-            "* TaskOutput  bg_1  timeout=12s",
-            "* TaskOutput  bg_2  timeout=500ms",
+            "* Shell  build  background  timeout=3m",
+            "* Shell  build  background  timeout=12s",
+            "* Shell  build  timeout=500ms",
         ]
     );
 }
@@ -554,8 +554,8 @@ fn parallel_settle_pairs_by_tool_name() {
         r#"{"command":"echo feed"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_started_with(
-        "TaskOutput",
-        r#"{"task_id":"bg_1"}"#,
+        "ListFiles",
+        r#"{"path":"src"}"#,
     )));
     app.handle_event(TuiEvent::Runtime(tool_finished_with_summary(
         "Shell",

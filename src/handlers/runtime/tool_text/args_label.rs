@@ -29,8 +29,6 @@ const FALSE_DEFAULT_FLAGS: &[(&str, &str)] = &[
     ("history_list_items", "recent_first"),
     ("history_list_windows", "recent_first"),
     ("ListFiles", "recursive"),
-    ("Task", "wait"),
-    ("TaskOutput", "wait"),
 ];
 
 /// `(tool, key, default)` numeric knobs at their schema-documented default.
@@ -50,8 +48,6 @@ const DEFAULT_NUMBERS: &[(&str, &str, u64)] = &[
     ("notes_search_contents", "max_matches", 5),
     ("Read", "limit", 2_000),
     ("search", "max_results", 20),
-    ("Task", "timeout_ms", 120_000),
-    ("TaskOutput", "timeout_ms", 120_000),
 ];
 
 /// The schema default for `(tool_name, key)`, when the knob has one.

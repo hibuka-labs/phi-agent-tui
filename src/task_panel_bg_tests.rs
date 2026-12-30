@@ -320,7 +320,7 @@ fn unreported_outcome_survives_the_sweep_until_the_wake_reports_it() {
         .take_bg_wake(Instant::now() + phi_agent::bg_wake::BG_WAKE_QUIET)
         .expect("wake must still report it");
     assert!(
-        input.contains(&task_id),
+        input.contains("- `echo quiet`"),
         "wake lists the surviving task: {input}"
     );
 

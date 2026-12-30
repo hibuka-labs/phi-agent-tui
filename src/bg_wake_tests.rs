@@ -147,7 +147,7 @@ fn agent_stopped_task_yields_a_note_and_no_wake() {
     let notes = app.take_bg_stop_notes();
     assert_eq!(notes.len(), 1, "one note: {notes:?}");
     assert!(
-        notes[0].contains("bg_aaaa1111"),
+        notes[0].contains("- `mvn -o spring-boot:run`"),
         "names the victim: {}",
         notes[0]
     );

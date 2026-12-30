@@ -126,7 +126,8 @@ pub struct BackgroundTaskEntry {
     /// in the router's tracked state, past registry GC (`phi_agent::bg_wake`,
     /// issue #35); the report-once debt lives there too, not on this entry.
     pub output_tail: String,
-    /// Whether `TaskOutput` already returned this task's terminal output.
+    /// Whether the registry entry was already marked consumed (GC bookkeeping
+    /// — no query tool exists on the agent's face anymore).
     /// Consumed tasks' registry entries are GC-eligible immediately; the wake
     /// still reports them (from its tail copy), it just won't ask for a fetch.
     pub consumed: bool,

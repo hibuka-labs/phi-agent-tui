@@ -251,7 +251,7 @@ pub(super) async fn pump(
     // Background-task auto-wake (the bg sibling of the fan-in batch):
     // done/timed-out/errored outcomes past the 15s aggregation quiet
     // window, nothing in flight — start a synthetic run telling the agent
-    // to fetch each output via `TaskOutput` and report it. The whole
+    // to report each output from its wake (the tail rides the wake). The whole
     // delivery policy (hold gates, quiet window, Cancelled suppressed,
     // report-once, listing composition) lives in `phi_agent::bg_wake`;
     // `bg_wake::take_bg_wake` only maps App state to its gates, and this

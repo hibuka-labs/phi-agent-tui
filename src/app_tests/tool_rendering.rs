@@ -243,9 +243,11 @@ fn background_start_result_is_humanized_with_raw_preserved() {
         r#"{"background":true,"command":"vite"}"#,
     )));
     let summary = serde_json::json!({
+        "started": true,
         "background": true,
-        "task_id": "bg_ab12cd34",
-        "message": "Command started in background. Use TaskOutput to check."
+        "pid": 4242,
+        "output_file": "/tmp/captures/art_0001",
+        "note": "you will be notified when it finishes — do not poll"
     })
     .to_string();
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionFinished {
@@ -258,7 +260,7 @@ fn background_start_result_is_humanized_with_raw_preserved() {
         details: None,
     }));
     let last = app.transcript.output.last().unwrap();
-    assert_eq!(last.text, "  < background task bg_ab12cd34 started");
+    assert_eq!(last.text, "  < background task started (pid 4242)");
     match &last.detail {
         Some(LineDetail::Folded { raw, meta_head, .. }) => {
             assert_eq!(
