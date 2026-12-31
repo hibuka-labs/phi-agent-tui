@@ -675,20 +675,21 @@ pub(super) async fn pump(
     // compare with the width policy; a disagreement is a row-wrap
     // precondition no buffer-side audit can see (spec-screen-integrity.md).
     // Runs at the first quiet moment; the scratch run dirties the bottom
-    // row, so repaint after.
-    if !*dirty
-        && crossterm_count == 0
-        && crate::width_calib::boot_once(
+    // row, so repaint after. One pen for the whole measure: the scratch
+    // writes and the DSR round-trips interleave, and a torn measurement is
+    // a wrong width (`emission::lock_sequence`). The scratch goes through
+    // the emission ledger — raw-stdout scratches were invisible to the
+    // ledger-vs-wire knife (2026-01-01).
+    if !*dirty && crossterm_count == 0 && {
+        let _seq = crate::emission::lock_sequence();
+        crate::width_calib::boot_once(
             last_size.1,
             &mut |s: &str| {
-                use std::io::Write as _;
-                let mut out = std::io::stdout();
-                let _ = out.write_all(s.as_bytes());
-                let _ = out.flush();
+                let _ = crate::emission::tty_write(s.as_bytes());
             },
             &mut crate::screen_probe::query_position,
         )
-    {
+    } {
         terminal.clear()?;
         *dirty = true;
     }
@@ -730,7 +731,13 @@ pub(super) async fn pump(
             // does not escape the closure: the watcher reads what was just
             // painted and names any glyph whose drawn width would wrap the
             // run (the composer-band-shift family).
-            let result = terminal.draw(|f| render::draw(f, app));
+            // The frame's diff is thousands of writes and arrives as one
+            // pen's sequence (`emission::lock_sequence`) — a second pen
+            // mid-frame tears the bytes apart (the `47H` shape).
+            let result = {
+                let _seq = crate::emission::lock_sequence();
+                terminal.draw(|f| render::draw(f, app))
+            };
             match result {
                 Ok(completed) => {
                     render::audit_buffer(completed.buffer, completed.area);

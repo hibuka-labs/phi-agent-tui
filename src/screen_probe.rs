@@ -252,6 +252,10 @@ impl ScreenProbeState {
 /// that never answers; callers gate it to at most 1 Hz so a dead query cannot
 /// stall the loop.
 pub fn query_position() -> io::Result<Position> {
+    // `crossterm::cursor::position()` flushes `ESC 6 n` to `io::stdout()`
+    // itself — outside the emission tee. Note the query so the ledger equals
+    // the wire (see `emission::note_wire_bytes`).
+    crate::emission::note_wire_bytes(b"\x1b[6n");
     crossterm::cursor::position().map(|(x, y)| Position { x, y })
 }
 

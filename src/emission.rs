@@ -14,6 +14,14 @@
 //! [`dump`] writes the tail of that stream beside the incident, so the emit can
 //! be replayed through xterm semantics and convicted or cleared. This is the
 //! app-controlled witness the read-back cannot be.
+//!
+//! The ledger's invariant: **every byte that reaches the terminal is in the
+//! ring.** The renderer writes through [`TeeOut`], other pens through
+//! [`tty_write`] or [`note_wire_bytes`], and one pen's multi-write sequence
+//! holds [`lock_sequence`]. The ledger-vs-wire diff is therefore a knife — a
+//! byte on the wire outside the ledger is a second pen, named by definition
+//! (2026-01-01: the width-calibration scratch and 3743 DSR queries were
+//! exactly that, and every verdict had to re-argue the gap first).
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -85,6 +93,58 @@ impl<W: Write> Write for TeeOut<W> {
 /// the raw bytes rather than a file).
 pub fn capture_recent() -> Vec<u8> {
     RING.lock().map(|r| r.buf.clone()).unwrap_or_default()
+}
+
+/// Write bytes to the terminal and keep them in the ledger — the accounted
+/// write path for pens that are not the renderer (the OSC 52 clipboard
+/// sequence). One `write_all`, so the terminal never sees a partial escape
+/// sequence, and the copy lands in the ring exactly as offered.
+pub fn tty_write(bytes: &[u8]) -> io::Result<()> {
+    let mut out = io::stdout();
+    out.write_all(bytes)?;
+    out.flush()?;
+    if let Ok(mut ring) = RING.lock() {
+        ring.push(bytes);
+    }
+    Ok(())
+}
+
+/// Bytes that reached the terminal through a writer this module does not
+/// wrap. `crossterm::cursor::position()` flushes `ESC 6 n` to `io::stdout()`
+/// on its own — the same buffer as [`TeeOut`], but invisible to the tee.
+/// Noting them keeps the ledger equal to the wire: the ledger-vs-wire diff is
+/// the forensics' clean/convicted knife (2026-01-01: 3743 queries on the
+/// wire, zero in the ledger — every verdict had to re-argue that gap first).
+pub fn note_wire_bytes(bytes: &[u8]) {
+    if let Ok(mut ring) = RING.lock() {
+        ring.push(bytes);
+    }
+}
+
+/// One pen's multi-write sequence at a time.
+///
+/// A frame's diff is thousands of `write` calls (cursor moves, spans,
+/// erases), and a calibration run interleaves scratch writes with DSR
+/// round-trips; a second pen landing mid-sequence tears the bytes apart —
+/// the `47H` shape, where a CUP's tail painted as text because its head went
+/// missing (20261231). The renderer, the calibration and the clipboard hold
+/// this guard around each sequence; same-thread it never contends,
+/// cross-thread it serializes. A poisoned lock is taken anyway: a panic
+/// mid-paint must not wedge the next paint out.
+static SEQUENCE: Mutex<()> = Mutex::new(());
+
+/// Held for the duration of one write sequence (see [`SEQUENCE`]).
+pub struct SequenceGuard {
+    /// Held, never read: the guard IS the hold.
+    _hold: std::sync::MutexGuard<'static, ()>,
+}
+
+/// Take the terminal's write sequence. Hold across every write of one
+/// logical paint and release before the next.
+pub fn lock_sequence() -> SequenceGuard {
+    SequenceGuard {
+        _hold: SEQUENCE.lock().unwrap_or_else(|e| e.into_inner()),
+    }
 }
 
 /// What the app knew when the emission tail was cut — the context the replay
@@ -329,5 +389,49 @@ mod tests {
         assert!(sidecar.contains("band-shift"), "{sidecar}");
         assert!(sidecar.contains("draft_hex"), "{sidecar}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The ledger's invariant: every pen's bytes are in the ring — the
+    /// renderer's tee, an owned pen ([`tty_write`]), and a foreign pen
+    /// ([`note_wire_bytes`]). The ledger-vs-wire knife is only a knife while
+    /// this holds (2026-01-01: the calibration scratch and 3743 DSR queries
+    /// on the wire, zero in the ledger).
+    #[test]
+    fn every_pen_lands_in_the_ledger() {
+        use std::io::Write as _;
+        let marker = b"ledger-parity-marker";
+        // The renderer's pen: through the tee, byte-identical pass-through.
+        let mut tee = TeeOut::new(Vec::new());
+        tee.write_all(marker).unwrap();
+        // An owned pen (the clipboard shape).
+        tty_write(marker).unwrap();
+        // A foreign pen (the DSR-query shape).
+        note_wire_bytes(marker);
+        let ledger = capture_recent();
+        let hits = ledger
+            .windows(marker.len())
+            .filter(|w| *w == marker)
+            .count();
+        assert_eq!(hits, 3, "each pen recorded exactly once");
+    }
+
+    /// One pen's sequence at a time: a second holder waits until the first
+    /// releases. Cross-thread this is the tear-proofing; same-thread it
+    /// never contends.
+    #[test]
+    fn a_sequence_guard_excludes_the_next_holder() {
+        let guard = lock_sequence();
+        let started = std::time::Instant::now();
+        let handle = std::thread::spawn(move || {
+            let _g = lock_sequence();
+            std::time::Instant::now()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        drop(guard);
+        let acquired_at = handle.join().unwrap();
+        assert!(
+            acquired_at.duration_since(started) >= std::time::Duration::from_millis(40),
+            "the second holder took the guard while the first held it"
+        );
     }
 }

@@ -26,8 +26,6 @@
 //! is the usual culprit). The mode lets those users turn it off, and the
 //! status bar always says which path was taken.
 
-use std::io::Write;
-
 use serde::{Deserialize, Serialize};
 
 /// How the copy path reaches the clipboard.
@@ -105,12 +103,13 @@ fn copy_local(cb: &mut arboard::Clipboard, text: &str) -> CopyOutcome {
 /// the text survives the terminal's parser no matter what bytes it holds.
 fn copy_osc52(text: &str) -> CopyOutcome {
     let encoded = base64_encode(text.as_bytes());
-    let mut out = std::io::stdout();
     // Write the whole sequence in one call: a partial sequence would leave
     // the terminal's parser waiting for more, and the escape bytes would
-    // land in the transcript as garbage.
+    // land in the transcript as garbage. Through the emission ledger —
+    // the clipboard is a pen on the same terminal and must be accounted
+    // like every other byte (see `emission::tty_write`).
     let sequence = format!("\x1b]52;c;{encoded}\x07");
-    match out.write_all(sequence.as_bytes()).and_then(|_| out.flush()) {
+    match crate::emission::tty_write(sequence.as_bytes()) {
         Ok(()) => CopyOutcome::Copied(ClipboardPath::Osc52),
         Err(e) => CopyOutcome::Failed(e.to_string()),
     }
