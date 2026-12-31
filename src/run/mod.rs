@@ -50,6 +50,20 @@ use phi_agent::{
 
 use ratatui::{Terminal, backend::CrosstermBackend, layout::Rect};
 
+/// [`Terminal::clear`] with its cursor-snapshot query on the ledger.
+///
+/// ratatui 0.30's `clear()` asks the backend where the cursor is — a `CSI 6n`
+/// through crossterm 0.29 (the render backend's own crossterm, a different
+/// instance from the probe's 0.28) — then wipes and restores the caret. The
+/// query bypasses `emission::TeeOut`; noting it keeps the ledger equal to the
+/// wire (2026-01-01: this was the unaccounted pen, twice per run).
+pub(crate) fn clear_accounted(
+    terminal: &mut Terminal<CrosstermBackend<crate::emission::TeeOut<io::Stdout>>>,
+) -> io::Result<()> {
+    crate::emission::note_wire_bytes(b"\x1b[6n");
+    terminal.clear()
+}
+
 use tokio::sync::mpsc;
 
 use super::app::{Action, App, TuiEvent};
@@ -339,7 +353,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
     // ── Outer loop: each iteration = one session's TUI lifecycle ──
     loop {
         // Force a clean redraw after picker or session switch.
-        terminal.clear()?;
+        clear_accounted(&mut terminal)?;
 
         let session_dir = session_ctx.session_dir.clone();
         crate::emission::arm_forensics_dir(&session_dir);

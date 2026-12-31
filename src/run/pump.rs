@@ -476,7 +476,7 @@ pub(super) async fn pump(
                 Event::Resize(w, h) => {
                     tracing::info!(w, h, "tui: resize during popup-open input drain");
                     terminal.resize(Rect::new(0, 0, w, h))?;
-                    terminal.clear()?;
+                    clear_accounted(terminal)?;
                     *last_size = (w, h);
                     *dirty = true;
                 }
@@ -543,7 +543,7 @@ pub(super) async fn pump(
             tracing::info!(?last_size, ?probed, "tui: geometry self-heal resize");
             *last_size = probed;
             terminal.resize(Rect::new(0, 0, probed.0, probed.1))?;
-            terminal.clear()?;
+            clear_accounted(terminal)?;
             *dirty = true;
         }
     }
@@ -562,7 +562,7 @@ pub(super) async fn pump(
         if !term_guard::raw_mode_intact() {
             tracing::warn!("tui: termios drifted out of raw mode; re-asserting");
             term_guard::reassert_raw_mode();
-            terminal.clear()?;
+            clear_accounted(terminal)?;
             *dirty = true;
         }
     }
@@ -690,7 +690,7 @@ pub(super) async fn pump(
             &mut crate::screen_probe::query_position,
         )
     } {
-        terminal.clear()?;
+        clear_accounted(terminal)?;
         *dirty = true;
     }
 

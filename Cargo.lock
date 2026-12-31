@@ -23,7 +23,7 @@ dependencies = [
  "futures-util",
  "image",
  "llm-trait",
- "llm-unified 0.3.3",
+ "llm-unified",
  "reqwest",
  "schemars",
  "serde",
@@ -1732,26 +1732,6 @@ dependencies = [
 
 [[package]]
 name = "llm-unified"
-version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce60b0d7fa1c0e9a0db6466764a8e3481eda936880f04669d33a6d6b880422d4"
-dependencies = [
- "async-trait",
- "clap",
- "eventsource-stream",
- "futures-core",
- "futures-util",
- "llm-trait",
- "rand 0.10.5",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "llm-unified"
 version = "0.3.4"
 dependencies = [
  "async-trait",
@@ -2348,7 +2328,7 @@ dependencies = [
  "dotenvy",
  "dyn-clone",
  "fs2",
- "llm-unified 0.3.4",
+ "llm-unified",
  "log-core 0.1.6",
  "phi-kernel-tools",
  "phi-telemetry",

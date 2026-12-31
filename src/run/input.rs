@@ -101,7 +101,7 @@ pub(super) async fn drain_input(
                                 // messed up" after a
                                 // cancelled picker). Clearing invalidates the
                                 // cache and forces a full repaint.
-                                terminal.clear()?;
+                                clear_accounted(terminal)?;
                                 if let Some(picked_dir) = picked {
                                     *outcome = Some(TuiOutcome::SwitchSession(picked_dir));
                                 }
@@ -354,7 +354,7 @@ pub(super) async fn drain_input(
                                     captured_before_repaint: true,
                                 },
                             );
-                            terminal.clear()?;
+                            clear_accounted(terminal)?;
                             *dirty = true;
                             app.set_notice("screen redrawn");
                         }
@@ -616,7 +616,7 @@ pub(super) async fn drain_input(
                 );
                 has_resize = true;
                 terminal.resize(Rect::new(0, 0, w, h))?;
-                terminal.clear()?;
+                clear_accounted(terminal)?;
                 *last_size = (w, h);
                 *dirty = true;
             }
