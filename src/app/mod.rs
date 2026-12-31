@@ -594,9 +594,6 @@ pub struct App {
     /// fragments on every agent switch. Flushed lines land in
     /// `sub_agent_transcripts` (the child's focus view).
     pub(crate) child_streams: BTreeMap<String, StreamState<ShellToken>>,
-    /// Latest live tool-progress line (e.g. streaming `Shell` output),
-    /// shown in the status bar and cleared when the tool call finishes.
-    pub(crate) live_progress: Option<String>,
     /// Churn episodes this session: counted from the engine's `⚠ churn`
     /// episode notices, worn as the `⚠ churn ×N` status badge. Session-
     /// lifetime — never reset, the badge is the running total.
@@ -765,7 +762,6 @@ impl App {
             render_state: crate::render::RenderState::new(),
             stream: StreamState::new(DEFAULT_WRAP_WIDTH),
             child_streams: BTreeMap::new(),
-            live_progress: None,
             churn_count: 0,
             tool_drafts: HashMap::new(),
             pending_shell_calls: Vec::new(),

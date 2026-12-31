@@ -312,15 +312,22 @@ fn submit_echoes_user_message() {
 }
 
 #[test]
-fn progress_updates_and_clears_live_progress() {
+fn progress_events_leave_the_status_line_alone() {
     let mut app = App::new();
     app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
-    // The status line now carries a spinner frame + elapsed readout (the
-    // liveness tick redraws it); assert the stable parts.
+    // The status line is the CC-style reassurance pill: spinner + tool +
+    // readout + cancel hint — no tool icons, no raw progress text.
     let line = app.status_line();
-    assert!(line.contains("🔧 Shell"), "got: {line}");
+    assert!(line.contains("Shell"), "got: {line}");
+    assert!(!line.contains("🔧"), "no wrench icons, got: {line}");
+    assert!(
+        !line.contains("Shell:"),
+        "no tool:progress face, got: {line}"
+    );
     assert!(line.contains("(Ctrl+C cancel)"), "got: {line}");
 
+    // Progress events no longer render anywhere — the full output lands
+    // folded in the transcript at tool end.
     let prog = RuntimeEvent::UserEvent {
         session_id: SessionId::new(1),
         event: UserEvent::Progress {
@@ -332,17 +339,21 @@ fn progress_updates_and_clears_live_progress() {
     app.handle_event(TuiEvent::Runtime(prog));
     let line = app.status_line();
     assert!(
-        line.contains("🔧 Shell: Compiling phimint v0.1.0"),
-        "got: {line}"
+        !line.contains("Compiling"),
+        "progress text must not render, got: {line}"
+    );
+    assert!(
+        line.contains("Shell"),
+        "the pill must stay intact on Progress, got: {line}"
     );
 
-    // A new tool call drops the previous tool's live progress.
+    // A tool switch is the only visible change: the name on the row.
     app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     let line = app.status_line();
-    assert!(line.contains("🔧 Read"), "got: {line}");
+    assert!(line.contains("Read"), "got: {line}");
     assert!(
-        !line.contains("Compiling"),
-        "stale progress must drop, got: {line}"
+        !line.contains("Shell"),
+        "stale tool name must drop, got: {line}"
     );
 }
 
@@ -602,6 +613,15 @@ fn activity_clock_follows_root_status() {
     assert!(!app.is_active());
     assert!(app.activity_since.is_none());
     assert_eq!(app.spinner_char(), "⠋");
+}
+
+#[test]
+fn spinner_advances_at_168ms_per_frame() {
+    let mut app = App::new();
+    app.activity_since = Some(std::time::Instant::now() - std::time::Duration::from_millis(240));
+    // 240ms is frame 1 at 168ms/frame ("⠙") — frame 2 ("⠹") at the old
+    // 120ms cadence. The assert discriminates old from new.
+    assert_eq!(app.spinner_char(), "⠙");
 }
 
 #[test]

@@ -145,8 +145,6 @@ impl App {
                     let flushed = self.flush_child_stream(id);
                     self.commit_child_stream_rows(id, flushed);
                 }
-                // Fresh tool call → drop any progress from the previous one.
-                self.live_progress = None;
                 // Root calls materialize together, after the stream drains —
                 // the drafting window is over. Child calls must not clear the
                 // root's drafts.
@@ -441,7 +439,6 @@ impl App {
                         self.transcript.mark_row_mutated(i);
                     }
                 }
-                self.live_progress = None;
                 self.note_activity(agent_id.as_deref(), Phase::Thinking);
             }
             RuntimeEvent::PlanUpdated {
@@ -640,19 +637,15 @@ impl App {
                 }
             }
             RuntimeEvent::UserEvent { event, .. } => match event {
-                // Live tool progress (e.g. streaming `Shell` output):
-                // surface the latest line in the status bar. Full output is
-                // still delivered as the tool's final summary, so this is
-                // feedback only — no transcript pollution.
-                UserEvent::Progress { text } => {
-                    self.live_progress = Some(text);
-                }
+                // Tool progress text (streaming `Shell` output) has no
+                // screen since the 2026-12-30 status-line spec — the full
+                // output lands folded in the transcript at tool end.
+                UserEvent::Progress { .. } => {}
                 // Engine-mechanism notices (Batch E): guard degradation,
                 // reaper, ... Warning is a persistent red line that must NOT
                 // settle the turn (the run may still be finishing); Attention
-                // is its amber twin for "look at this, nothing broke"; Progress
-                // rides the status bar like tool progress; Info is a plain
-                // output line.
+                // is its amber twin for "look at this, nothing broke"; Info is
+                // a plain output line.
                 UserEvent::Notice { kind, source, text } => {
                     // Churn episodes (空转 v1) count toward the session badge;
                     // the source label is the detector's fixed copy.
@@ -674,9 +667,9 @@ impl App {
                             // error face.
                             self.push_notice_line(&notice_line(&source, &text));
                         }
-                        NoticeKind::Progress => {
-                            self.live_progress = Some(text);
-                        }
+                        // Progress notices have no screen since the
+                        // 2026-12-30 status-line spec (was: status bar).
+                        NoticeKind::Progress => {}
                         NoticeKind::Info => {
                             self.flush_pending();
                             // Gray system line: informational, visually distinct

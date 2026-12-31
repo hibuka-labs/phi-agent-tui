@@ -171,7 +171,7 @@ fn process_row_renders_note_and_tip_labels() {
 }
 
 #[test]
-fn process_row_hides_tip_without_items_and_during_fresh_activity() {
+fn process_row_hides_tip_without_items_and_when_busy() {
     // No pool (tips disabled): the row is status-only.
     let mut app = App::new();
     app.push_system("hello");
@@ -181,7 +181,7 @@ fn process_row_hides_tip_without_items_and_during_fresh_activity() {
         "no pool renders no tip:\n{snap}"
     );
 
-    // Fresh active stretch: hidden until the activity threshold.
+    // A busy row never carries a Tip — fresh or long-running alike.
     let mut app = App::new();
     app.push_system("hello");
     app.set_tips(vec![crate::tips::TipItem::tip("# fresh")]);
@@ -198,29 +198,62 @@ fn process_row_hides_tip_without_items_and_during_fresh_activity() {
         "fresh activity hides the tip:\n{snap}"
     );
 
-    // A long-running action past the threshold shows it again.
     app.activity_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(10));
     let snap = snapshot_text(&mut app, 80, 24);
     assert!(
-        snap.contains("Tip: # fresh"),
-        "long activity shows the tip on the process row:\n{snap}"
+        !snap.contains("Tip:"),
+        "long activity hides the tip just the same:\n{snap}"
     );
 }
 
 #[test]
-fn process_row_truncates_tip_but_keeps_label() {
+fn process_row_drops_tip_that_cannot_fit_whole() {
     let mut app = App::new();
     app.push_system("hello");
     app.set_tips(vec![crate::tips::TipItem::tip("#".repeat(400))]);
     let snap = snapshot_text(&mut app, 80, 24);
-    // One fixed row only: the tip truncates to the row (elide keeps the
-    // head, so the `Tip:` label survives) instead of spilling to a band.
+    // A tip that cannot ride whole rides not at all (宁缺勿截) — no
+    // half-erased `Tip: ...` on the row, no spill to a band.
     let rows: Vec<&str> = snap.lines().filter(|l| l.contains('#')).collect();
-    assert_eq!(rows.len(), 1, "tip must not spill past one row:\n{snap}");
+    assert!(rows.is_empty(), "tip must not render at all:\n{snap}");
+    assert!(!snap.contains("Tip:"), "no half-erased label:\n{snap}");
+}
+
+#[test]
+fn process_row_tip_fit_boundary_is_inclusive() {
+    // Budget at 80 cols: head "Idle" (4) + TIP_GAP (4) -> the tip gets 72
+    // columns ("Tip: " label 5 + 67 body). The whole-fit gate is `<=`: an
+    // exactly-full tip rides, one column more drops it whole.
+    let mut app = App::new();
+    app.push_system("hello");
+    app.set_tips(vec![crate::tips::TipItem::tip("#".repeat(67))]);
+    let snap = snapshot_text(&mut app, 80, 24);
     assert!(
-        rows[0].contains("Tip:") && rows[0].contains("..."),
-        "label survives truncation (elide keeps the head):\n{snap}"
+        snap.lines().any(|l| l.contains("Tip:")),
+        "exact-fit tip must ride:\n{snap}"
     );
+
+    let mut app = App::new();
+    app.push_system("hello");
+    app.set_tips(vec![crate::tips::TipItem::tip("#".repeat(68))]);
+    let snap = snapshot_text(&mut app, 80, 24);
+    assert!(
+        !snap.lines().any(|l| l.contains("Tip:")),
+        "one column over must drop the tip whole:\n{snap}"
+    );
+}
+
+#[test]
+fn process_row_hides_tip_when_waiting() {
+    // "Busy" is not just Running: a Waiting row never carries a Tip either.
+    let mut app = App::new();
+    app.push_system("hello");
+    app.set_tips(vec![crate::tips::TipItem::tip("# wait")]);
+    app.running = true;
+    app.status = AgentStatus::Waiting { running: 1, bg: 0 };
+    app.begin_activity();
+    let snap = snapshot_text(&mut app, 80, 24);
+    assert!(!snap.contains("Tip:"), "waiting rows hide the tip:\n{snap}");
 }
 
 #[test]

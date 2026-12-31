@@ -399,10 +399,6 @@ impl App {
 
     // ── Tips ───────────────────────────────────────────────────────────────
 
-    /// How long an active stretch runs before the tips line appears under it
-    /// (long actions get a tip too, Idle always shows one).
-    const TIP_ACTIVITY_THRESHOLD: Duration = Duration::from_secs(3);
-
     /// Replace the tips pool (startup wiring and cloud refresh).
     pub fn set_tips(&mut self, tips: Vec<TipItem>) {
         self.tips = tips;
@@ -425,17 +421,11 @@ impl App {
         }
     }
 
-    /// Whether the tips line is on screen: always at Idle; an active
-    /// Running/Waiting stretch only after [`Self::TIP_ACTIVITY_THRESHOLD`].
+    /// Whether the tips line is on screen: Idle only. A busy (Running/
+    /// Waiting) row never carries a Tip — a half-erased Tip is noise
+    /// (2026-12-30 status-line spec: 宁缺勿截).
     pub(crate) fn tip_visible(&self) -> bool {
-        if self.tips.is_empty() {
-            return false;
-        }
-        if !self.is_active() {
-            return true;
-        }
-        self.activity_since
-            .is_some_and(|t| t.elapsed() >= Self::TIP_ACTIVITY_THRESHOLD)
+        !self.tips.is_empty() && !self.is_active()
     }
 
     /// Commit the UI state that means "a user turn is starting": echo the
@@ -575,11 +565,11 @@ impl App {
     }
 
     /// Braille spinner frame for the current activity stretch (advances every
-    /// 120 ms). Static when idle.
+    /// 168 ms). Static when idle.
     pub(crate) fn spinner_char(&self) -> &'static str {
         const FRAMES: [&str; 8] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
         let ms = self.activity_since.map_or(0, |t| t.elapsed().as_millis());
-        FRAMES[(ms / 120) as usize % FRAMES.len()]
+        FRAMES[(ms / 168) as usize % FRAMES.len()]
     }
 
     /// `9s` / `10m37s` — shared by the status-bar suffix and the thinking

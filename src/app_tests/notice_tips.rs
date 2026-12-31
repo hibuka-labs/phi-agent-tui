@@ -138,10 +138,8 @@ fn notice_guard_judge_fail_open_causes_collapse_to_one_user_copy() {
 }
 
 #[test]
-fn notice_progress_updates_live_progress() {
+fn notice_progress_renders_nowhere() {
     let mut app = App::new();
-    // live_progress renders only in the Running/ToolCall phase — same as
-    // tool Progress (existing semantics, see progress_updates_and_clears…).
     app.handle_event(TuiEvent::Runtime(tool_started("Shell")));
     app.handle_event(TuiEvent::Runtime(notice(
         phi_agent::NoticeKind::Progress,
@@ -149,15 +147,14 @@ fn notice_progress_updates_live_progress() {
         "compacting context…",
     )));
 
-    // Progress is transient status-bar text — same channel as tool progress.
+    // Progress notices have no screen since the 2026-12-30 status-line
+    // spec (was: status bar) — and they still never pollute the transcript.
     let line = app.status_line();
     assert!(
-        line.contains("compacting context…"),
-        "progress notice surfaces in the status bar, got: {line}"
+        !line.contains("compacting context…"),
+        "progress notice must not surface anywhere, got: {line}"
     );
     let lines_after_progress = app.transcript.output.len();
-    // Any further notices/transcript churn must not come from this event:
-    // the notice only feeds the status bar.
     app.handle_event(TuiEvent::Runtime(notice(
         phi_agent::NoticeKind::Progress,
         "compactor",
@@ -296,20 +293,19 @@ fn tips_rotate_once_per_settled_turn() {
 }
 
 #[test]
-fn tip_visible_idle_and_after_activity_threshold() {
+fn tip_visible_idle_only() {
     let mut app = App::new();
     app.set_tips(vec![TipItem::tip("t")]);
     // Idle: the tips line is resident.
     assert!(app.tip_visible());
 
-    // A fresh active stretch hides it until the threshold ...
+    // Busy rows never carry a Tip — even after a long stretch (the old
+    // activity threshold is retired; 宁缺勿截).
     app.handle_event(TuiEvent::Runtime(tool_started("Read")));
     assert!(app.is_active());
     assert!(!app.tip_visible());
-
-    // ... and a long-running action past the threshold shows it again.
     app.activity_since = Some(Instant::now() - std::time::Duration::from_secs(10));
-    assert!(app.tip_visible());
+    assert!(!app.tip_visible(), "10s in and still busy: still no Tip");
 }
 
 #[test]

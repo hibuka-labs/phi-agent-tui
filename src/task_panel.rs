@@ -629,9 +629,33 @@ impl App {
         coalesce_thought_folds(target, rows);
     }
 
+    /// Leaked tool-call markup never commits to the transcript: pure-markup
+    /// pending text is dropped (the recovered calls render as ordinary tool
+    /// calls) and mixed prose loses just the blocks. The same sanitizer the
+    /// engine applies to the record — the display mirror must agree with it
+    /// (session 20261230_083d7cee: the raw leak block sat on screen as
+    /// "prose" and any copy of it carried rendering damage back to the shell).
+    fn scrub_pending_markup(
+        stream: &mut phi_tui::stream::StreamState<ShellToken>,
+        app_notice: &mut Option<String>,
+    ) {
+        let Some((raw, phi_tui::lines::LineKind::Normal)) = stream.tail_raw() else {
+            return;
+        };
+        let Some(cleaned) = phi_agent::strip_call_markup(raw) else {
+            return;
+        };
+        let pure = phi_agent::is_pure_markup(raw);
+        stream.replace_pending_text(&cleaned);
+        if pure {
+            *app_notice = Some("leaked tool-call text omitted".to_string());
+        }
+    }
+
     /// Commit any pending streaming text/thought into the transcript (thought
     /// first, then prose). Called on structural events and turn end.
     pub(crate) fn flush_pending(&mut self) {
+        Self::scrub_pending_markup(&mut self.stream, &mut self.notice);
         let had_text = self.stream.has_pending_text();
         let had_thought = self.stream.has_pending_thought();
         // Get the pending agent BEFORE flushing (flush takes it)
@@ -691,6 +715,7 @@ impl App {
     pub(crate) fn flush_child_stream(&mut self, id: &str) -> Vec<OutputLine<ShellToken>> {
         match self.child_streams.get_mut(id) {
             Some(st) => {
+                Self::scrub_pending_markup(st, &mut self.notice);
                 let lines = st.flush();
                 self.thinking_since.remove(id);
                 lines
@@ -824,16 +849,10 @@ impl App {
                         " (Ctrl+C cancel)".to_string(),
                     ),
                 },
-                Phase::ToolCall { tool } => match &self.live_progress {
-                    Some(p) => (
-                        format!("{} 🔧 {tool}: {p}", self.spinner_char()),
-                        String::new(),
-                    ),
-                    None => (
-                        format!("{} 🔧 {tool}", self.spinner_char()),
-                        " (Ctrl+C cancel)".to_string(),
-                    ),
-                },
+                Phase::ToolCall { tool } => (
+                    format!("{} {tool}", self.spinner_char()),
+                    " (Ctrl+C cancel)".to_string(),
+                ),
                 Phase::AwaitingApproval => (
                     "!! waiting approval...".to_string(),
                     " (y/a/n, Ctrl+C cancel)".to_string(),

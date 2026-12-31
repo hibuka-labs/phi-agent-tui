@@ -10,8 +10,8 @@ use phi_agent_tui::emission_replay::{Replay, verdict_from_files};
 fn verdict_for_20261231_6c77118a_heal_capture() {
     let dir = Path::new(&std::env::var("HOME").unwrap())
         .join(".phimint/sessions/20261231_6c77118a/forensics");
-    let bin = dir.join("20261231T054042-emission-heal.bin");
-    let intended = dir.join("20261231T054042-heal-intended.txt");
+    let bin = dir.join("20261231T070058-emission-heal.bin");
+    let intended = dir.join("20261231T070059-heal-intended.txt");
     let (cols, rows) = (211, 58);
     if !bin.exists() || !intended.exists() {
         eprintln!("skip: session 20261231_6c77118a capture not on this machine");

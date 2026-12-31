@@ -785,3 +785,71 @@ fn tool_events_refresh_last_tool_at() {
         "finish must re-stamp"
     );
 }
+
+/// Value: protects=display/record agreement — leaked tool-call markup never
+/// commits to the transcript (the engine's record scrub and the display
+/// mirror must drop the same shapes; session 20261230_083d7cee left the raw
+/// leak block on screen where every copy of it was broken);
+/// fails_when=markup rows land in the transcript or prose is eaten with the
+/// blocks. why_new=the commit-seam scrub is new. seam=stream commit.
+#[test]
+fn leaked_tool_call_markup_never_commits_to_transcript() {
+    let sep = "]<]minimax[>[";
+    let block = format!(
+        "{sep}\u{3c}invoke name=\"Shell\">{sep}\u{3c}command>echo hi\
+         {sep}\u{3c}/command>{sep}\u{3c}/invoke>"
+    );
+
+    // Pure markup: dropped entirely, with a status notice.
+    let mut app = App::new();
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::TextDelta {
+        session_id: SessionId::new(1),
+        text: block.clone(),
+        agent_id: None,
+        trace_id: None,
+    }));
+    app.flush_pending();
+    let rows: Vec<&str> = app
+        .transcript
+        .output
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert!(
+        !rows.iter().any(|t| t.contains("minimax")),
+        "markup must not commit: {rows:?}"
+    );
+    assert!(
+        app.notice
+            .as_deref()
+            .unwrap_or_default()
+            .contains("omitted"),
+        "the user must see why the text vanished: {:?}",
+        app.notice
+    );
+
+    // Mixed prose: the prose commits, the block goes with it.
+    let mut app = App::new();
+    app.handle_event(TuiEvent::Runtime(RuntimeEvent::TextDelta {
+        session_id: SessionId::new(1),
+        text: format!("好的，我来查。{block} 继续。"),
+        agent_id: None,
+        trace_id: None,
+    }));
+    app.flush_pending();
+    let rows: Vec<&str> = app
+        .transcript
+        .output
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert!(
+        rows.iter()
+            .any(|t| t.contains("好的，我来查。") && t.contains("继续。")),
+        "prose must survive the scrub: {rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|t| t.contains("minimax")),
+        "the block must go: {rows:?}"
+    );
+}

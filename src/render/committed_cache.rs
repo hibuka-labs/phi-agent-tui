@@ -15,7 +15,7 @@ use super::layout::CachedRow;
 
 /// Discrete inputs of one committed build (design §5.1). A mismatch means
 /// cold rebuild. The wall-clock spinner is deliberately NOT a key (it would
-/// rebuild every 120ms mid-tool-call); Running rows get their glyph patched
+/// rebuild every 168ms mid-tool-call); Running rows get their glyph patched
 /// at slice time instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ViewKey {

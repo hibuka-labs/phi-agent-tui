@@ -330,23 +330,24 @@ pub(super) fn render_process_line(f: &mut Frame, app: &App, area: Rect) {
     } else {
         vec![Span::styled(fit.text.clone(), style)]
     };
-    // The tip follows the status after a tab-wide gap so it never crowds or
-    // replaces it. What remains after the fitted status is the tip's budget;
-    // `Elide::Head` keeps its `Tip:`/`Note:` label.
+    // The tip rides the row only WHOLE — a half-erased Tip is noise
+    // (2026-12-30 spec: 宁缺勿截). It may only sit behind the fitted status
+    // with a tab-wide gap; if the row cannot host all of it, none of it.
     if fit.tip_allowed
         && app.tip_visible()
         && let Some(tip) = tip_line_text(app)
     {
         // The status may be split into several spans (lead + tail), so the
-        // tip's budget counts all of them — not just the first.
+        // room check counts all of them — not just the first.
         let status_w: usize = spans
             .iter()
             .map(|s| phi_tui::width::str_width(s.content.as_ref()))
             .sum();
-        let budget = width.saturating_sub(status_w + task_layout::TIP_GAP);
-        let tip = elide(&tip, budget, Elide::Head);
-        spans.push(Span::raw(" ".repeat(task_layout::TIP_GAP)));
-        spans.push(Span::styled(tip, Style::default().fg(theme.hint)));
+        let tip_w = phi_tui::width::str_width(tip.as_str());
+        if status_w + task_layout::TIP_GAP + tip_w <= width {
+            spans.push(Span::raw(" ".repeat(task_layout::TIP_GAP)));
+            spans.push(Span::styled(tip, Style::default().fg(theme.hint)));
+        }
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
@@ -449,7 +450,7 @@ pub(super) fn render_status(f: &mut Frame, app: &App, area: Rect) {
             .map(|s| phi_tui::width::str_width(s.content.as_ref()))
             .sum();
         // The mode block is short and structural — it keeps its columns and
-        // the right notice elides to what remains (head kept, like tips).
+        // the right notice elides to what remains (head kept).
         if width > left_w + 2 {
             let text = elide(&text, width - left_w - 2, Elide::Head);
             let text_w = phi_tui::width::str_width(text.as_str());
