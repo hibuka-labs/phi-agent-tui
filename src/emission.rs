@@ -23,13 +23,13 @@ use serde::Serialize;
 
 /// Bytes kept for replay. One draw is a few KiB of cursor moves and cells; a
 /// few dozen draws cover the run-up to a desync without unbounded growth.
-const RING_CAP: usize = 1 << 18; // 256 KiB
+const RING_CAP: usize = 1 << 22; // 4 MiB — must reach back past the crime window (20261231_6c77118a: 256 KiB held ~4 min; the incident sat 12 min before the heal capture)
 /// Trim slack: the ring may overshoot the cap by this much before the front is
 /// drained. The renderer writes per span — thousands of `write` calls per
 /// scrolled frame — and the front trim is an O(cap) copy, so trimming on every
 /// write made each frame's cost proportional to `writes × cap`. With slack the
 /// trim runs once per SLACK bytes pushed instead.
-const RING_SLACK: usize = 1 << 16; // 64 KiB
+const RING_SLACK: usize = 1 << 18; // 256 KiB — same trim-amortization ratio at 4 MiB
 
 /// The ring is a plain tail buffer: push, then trim the front past cap + slack.
 /// The trim is an O(cap) front copy, so it is amortized over `RING_SLACK` bytes
@@ -155,6 +155,50 @@ pub fn dump_drift(
 const DRIFT_DUMP_HEAD: u64 = 4;
 /// After the head, one drift dump per this many verdicts.
 const DRIFT_DUMP_EVERY: u64 = 200;
+
+/// Session dir for guard-triggered dumps — armed once at startup so the
+/// render-side guards can capture the crime scene without plumbing the path
+/// through every layer (`20261231_6c77118a`: the shifter struck inside a
+/// window no dump covered).
+static FORENSICS_DIR: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+/// Arm the session dir for [`dump_on_hit`]. Called at startup and on session
+/// switch (the run loop re-enters per session).
+pub fn arm_forensics_dir(session_dir: &Path) {
+    *FORENSICS_DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(session_dir.to_path_buf());
+}
+
+/// Dump the emission tail beside a guard hit (screen-watch oversize,
+/// visible-slice divergence). Throttled like [`dump_drift`]: the first few
+/// land in full, then one per [`DRIFT_DUMP_EVERY`] — a storm is one case
+/// file, not a flood. Callers may also gate; double throttling is fine.
+pub fn dump_on_hit(trigger: &str) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEEN: AtomicU64 = AtomicU64::new(0);
+    let dir = FORENSICS_DIR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let Some(dir) = dir else {
+        return;
+    };
+    let n = SEEN.fetch_add(1, Ordering::Relaxed);
+    if !(n < DRIFT_DUMP_HEAD || n.is_multiple_of(DRIFT_DUMP_EVERY)) {
+        return;
+    }
+    let (cols, rows) = crossterm::terminal::size().unwrap_or((0, 0));
+    let meta = EmissionMeta {
+        trigger: trigger.to_string(),
+        cols,
+        rows,
+        draft: String::new(),
+        draft_hex: String::new(),
+        caret_expected: None,
+        caret_actual: None,
+        emission_bytes: capture_recent().len(),
+    };
+    dump(&dir, &meta);
+}
 
 /// Write the emission tail plus the context under `<session_dir>/forensics/`.
 /// Two files land: a raw `.bin` for byte-exact replay, and a `.json` sidecar

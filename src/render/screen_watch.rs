@@ -21,8 +21,13 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use phi_tui::width::str_width;
 use ratatui::buffer::CellWidth;
+
+/// One audited buffer cell: `(x, symbol, reserved columns)` — continuation
+/// cells already skipped. `reserved` is the cell's buffer advance.
+pub type AuditedCell<'a> = (u16, &'a str, u16);
+/// [`collect_rows`]'s owned cell: `(x, symbol, reserved columns)`.
+pub type OwnedCell = (u16, String, u16);
 
 /// Where a row's budget is blown or a wrap-risk glyph sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,22 +73,27 @@ pub fn ctrl_count(s: &str) -> usize {
     s.chars().filter(|c| c.is_control() && *c != '\n').count()
 }
 
-/// Pure core: audit one painted row. `cells` is `(x, symbol)` in left-to-right
-/// order, continuation cells (empty symbol) already skipped.
-pub fn check_row(y: u16, cols: u16, cells: &[(u16, &str)]) -> Vec<WatchHit> {
+/// Pure core: audit one painted row. `cells` is `(x, symbol, reserved)` in
+/// left-to-right order, continuation cells already skipped. `reserved` is the
+/// cell's buffer advance (what the terminal cursor moves): the paint layer's
+/// filler cell (`"→ "`, one cell owning 2 columns) must count 2 — measuring
+/// its symbol with `str_width` counts the embedded pad too and inflates the
+/// row by one column per ambiguous glyph (20261231_6c77118a's false
+/// `oversize-row` on rows that fit).
+pub fn check_row(y: u16, cols: u16, cells: &[AuditedCell<'_>]) -> Vec<WatchHit> {
     let mut hits = Vec::new();
     if cols == 0 {
         return hits;
     }
     let row_text: String = {
-        let mut s: String = cells.iter().map(|(_, sym)| *sym).collect();
+        let mut s: String = cells.iter().map(|(_, sym, _)| *sym).collect();
         if s.chars().count() > 120 {
             s = s.chars().take(120).collect::<String>() + "…";
         }
         s
     };
     let mut drawn = 0usize;
-    for &(x, sym) in cells {
+    for &(x, sym, reserved) in cells {
         // Control chars are not width citizens — ratatui's set_stringn drops
         // them, so a cell holding one means a write bypassed the filter.
         // Flag it before any width math.
@@ -97,7 +107,7 @@ pub fn check_row(y: u16, cols: u16, cells: &[(u16, &str)]) -> Vec<WatchHit> {
             });
             continue;
         }
-        let w = str_width(sym);
+        let w = reserved as usize;
         if drawn + w > cols as usize {
             hits.push(WatchHit {
                 row: y,
@@ -126,11 +136,12 @@ pub fn check_row(y: u16, cols: u16, cells: &[(u16, &str)]) -> Vec<WatchHit> {
 ///
 /// Rate-limited: the first few hits land in full, the rest every 200th — a
 /// repeating offender is one verdict, not a log flood.
-pub fn audit(rows: &[(u16, Vec<(u16, String)>)], cols: u16) -> usize {
+pub fn audit(rows: &[(u16, Vec<OwnedCell>)], cols: u16) -> usize {
     static SEEN: AtomicU64 = AtomicU64::new(0);
     let mut found = 0usize;
     for (y, cells) in rows {
-        let borrowed: Vec<(u16, &str)> = cells.iter().map(|(x, s)| (*x, s.as_str())).collect();
+        let borrowed: Vec<AuditedCell<'_>> =
+            cells.iter().map(|(x, s, w)| (*x, s.as_str(), *w)).collect();
         for hit in check_row(*y, cols, &borrowed) {
             found += 1;
             let n = SEEN.fetch_add(1, Ordering::Relaxed);
@@ -171,7 +182,7 @@ pub fn collect_rows(
     cols: u16,
     rows: u16,
     mut cell_at: impl FnMut(u16, u16) -> Option<(String, u16)>,
-) -> Vec<(u16, Vec<(u16, String)>)> {
+) -> Vec<(u16, Vec<OwnedCell>)> {
     let mut out = Vec::with_capacity(rows as usize);
     for y in 0..rows {
         let mut cells = Vec::new();
@@ -183,7 +194,7 @@ pub fn collect_rows(
             }
             if let Some((sym, width)) = cell_at(x, y) {
                 if !sym.is_empty() {
-                    cells.push((x, sym));
+                    cells.push((x, sym, width));
                 }
                 skip = width.saturating_sub(1);
             }
@@ -193,7 +204,7 @@ pub fn collect_rows(
         // East-Asian-Ambiguous glyph by its extra policy column (smoke
         // 20261221_8b5e1855: ~56k false oversize hits, rows like
         // `heading — wiring` with blank padding past the text).
-        while cells.last().is_some_and(|(_, sym)| sym == " ") {
+        while cells.last().is_some_and(|(_, sym, _)| sym == " ") {
             cells.pop();
         }
         // A bordered row pads its interior with blank cells up to the closing
@@ -202,7 +213,11 @@ pub fn collect_rows(
         // glyph one column over (smoke 20261221_19136dd3: thinking panel row).
         // Drop the blank run immediately before the closing border, keeping
         // the border cell itself.
-        if cells.len() >= 2 && cells.last().is_some_and(|(_, sym)| is_vertical_border(sym)) {
+        if cells.len() >= 2
+            && cells
+                .last()
+                .is_some_and(|(_, sym, _)| is_vertical_border(sym))
+        {
             let border_at = cells.len() - 1;
             let mut content_end = border_at;
             while content_end > 0 && cells[content_end - 1].1 == " " {
@@ -246,7 +261,13 @@ pub fn audit_buffer(buf: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) 
         buf.cell((x, y))
             .map(|c| (c.symbol().to_string(), c.cell_width()))
     });
-    audit(&rows, area.width)
+    let found = audit(&rows, area.width);
+    if found > 0 {
+        // A hit is the frame the grid would displace — keep its bytes (the
+        // dump is internally throttled; a storm is one case file).
+        crate::emission::dump_on_hit("screen-watch");
+    }
+    found
 }
 
 #[cfg(test)]
@@ -255,7 +276,7 @@ mod tests {
 
     #[test]
     fn a_quiet_row_reports_nothing() {
-        let cells = vec![(0, "h"), (1, "i")];
+        let cells = vec![(0, "h", 1), (1, "i", 1)];
         assert!(check_row(3, 10, &cells).is_empty());
     }
 
@@ -265,7 +286,7 @@ mod tests {
         // control char only when a write bypasses set_stringn's filter (it
         // drops them — ratatui-core buffer.rs). Name that class before any
         // width math: a `\r` written raw rewinds the tty cursor mid-row.
-        let cells = vec![(0, "云"), (2, "效"), (4, "\r"), (5, "脚")];
+        let cells = vec![(0, "云", 2), (2, "效", 2), (4, "\r", 1), (5, "脚", 2)];
         let hits = check_row(55, 80, &cells);
         assert_eq!(hits.len(), 1, "{hits:?}");
         assert_eq!(hits[0].reason, HitKind::ControlGlyph);
@@ -284,7 +305,7 @@ mod tests {
     fn an_em_dash_on_the_last_cell_is_the_incident_shape() {
         // 2026-12-20: `—` parked at column 210 of a 211-wide window. Under a
         // CJK font it draws 2 → the run wraps → the composer band moves.
-        let cells = vec![(0, "a"), (10, "—")];
+        let cells = vec![(0, "a", 1), (10, "—", 2)];
         let hits = check_row(55, 11, &cells);
         assert_eq!(hits.len(), 1, "{hits:?}");
         assert_eq!(hits[0].reason, HitKind::EdgeGlyph);
@@ -295,7 +316,7 @@ mod tests {
     #[test]
     fn a_row_whose_budget_passes_the_edge_is_oversize() {
         // Six em dashes budget 12 columns in an 11-wide terminal.
-        let cells: Vec<(u16, &str)> = (0..6).map(|i| (i, "—")).collect();
+        let cells: Vec<(u16, &str, u16)> = (0..6).map(|i| (i, "—", 2)).collect();
         let hits = check_row(7, 11, &cells);
         assert!(
             hits.iter().any(|h| h.reason == HitKind::OversizeRow),
@@ -305,7 +326,7 @@ mod tests {
 
     #[test]
     fn wide_cjk_inside_the_budget_is_quiet() {
-        let cells = vec![(0, "中"), (2, "文"), (4, "!")];
+        let cells = vec![(0, "中", 2), (2, "文", 2), (4, "!", 1)];
         assert!(check_row(0, 11, &cells).is_empty());
     }
 
@@ -327,7 +348,7 @@ mod tests {
                 .map(|c| (c.symbol().to_string(), c.cell_width()))
         });
         assert!(
-            rows[0].1.last().is_some_and(|(_, sym)| sym != " "),
+            rows[0].1.last().is_some_and(|(_, sym, _)| sym != " "),
             "trailing padding must be trimmed: {:?}",
             rows[0].1
         );
@@ -350,7 +371,7 @@ mod tests {
             buf.cell((x, y))
                 .map(|c| (c.symbol().to_string(), c.cell_width()))
         });
-        let symbols: Vec<&str> = rows[0].1.iter().map(|(_, s)| s.as_str()).collect();
+        let symbols: Vec<&str> = rows[0].1.iter().map(|(_, s, _)| s.as_str()).collect();
         assert_eq!(symbols, ["│", "—", "b", "│"], "padding must be trimmed");
         let hits = audit(&rows, area.width);
         assert_eq!(hits, 0, "bordered row fits; padding is not a glyph");
@@ -377,5 +398,32 @@ mod tests {
         );
         let hits = audit(&rows, area.width);
         assert_eq!(hits, 0, "wide glyphs inside budget must not log a hit");
+    }
+
+    #[test]
+    fn filler_cell_symbols_must_not_inflate_the_watch_budget() {
+        // Session 20261231_6c77118a hit 13:16:27 row 40 col 206 glyph 有
+        // (cols=211): the row's true span is 208 columns, but `check_row`
+        // measures the paint layer's filler cell symbol (`"“ "`, one cell
+        // reserving 2 columns) with `str_width` = 3, so four fillers push
+        // `drawn` to 210 and the next 2-wide glyph "overflows" 211 — a
+        // false `oversize-row` on a row that fits.
+        let mut cells: Vec<(u16, &str, u16)> = Vec::new();
+        let mut x: u16 = 0;
+        for _ in 0..198 {
+            cells.push((x, "a", 1));
+            x += 1;
+        }
+        for _ in 0..4 {
+            cells.push((x, "“ ", 2)); // paint.rs filler form: glyph + pad, ONE cell
+            x += 2; // the cell reserves 2 columns
+        }
+        cells.push((x, "有", 2)); // wide glyph at col 206
+        assert_eq!(x, 206);
+        let hits = check_row(40, 211, &cells);
+        assert!(
+            hits.is_empty(),
+            "row fits 211 columns (true span 208) — got false hit: {hits:?}"
+        );
     }
 }

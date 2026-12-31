@@ -342,6 +342,7 @@ pub async fn run(spec: ShellSpec, agent: Arc<PhiAgent>, handles: ShellHandles) -
         terminal.clear()?;
 
         let session_dir = session_ctx.session_dir.clone();
+        crate::emission::arm_forensics_dir(&session_dir);
         let session_id = session_ctx.session_id.clone();
         let log_path = session_ctx.log_path().display().to_string();
 

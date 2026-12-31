@@ -570,7 +570,10 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
         let diverged: Vec<usize> = painted
             .iter()
             .enumerate()
-            .filter(|(j, text)| map_texts.get(vbase + j).map(String::as_str) != Some(text.as_str()))
+            .filter(|(j, text)| match map_texts.get(vbase + j) {
+                Some(map) => row_text_diverges(map, text),
+                None => true,
+            })
             .map(|(j, _)| vbase + j)
             .collect();
         let mut repeats: Vec<usize> = Vec::new();
@@ -583,64 +586,73 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
             }
         }
         if !diverged.is_empty() || !repeats.is_empty() {
-            let mut sample: Vec<usize> = vec![vbase, vbase + painted.len().saturating_sub(1)];
-            sample.extend(diverged.iter().copied().take(2));
-            sample.extend(repeats.iter().copied().take(2));
-            sample.sort_unstable();
-            sample.dedup();
-            let mut dump = String::new();
-            for abs in sample {
-                if abs >= vbase + painted.len() {
-                    continue;
+            // Throttled sink: a storm must read as one case file, not a flood
+            // (20261231_6c77118a burned two log rotations in a minute during
+            // the crime window). The detector still runs every frame — only
+            // the dump build + WARN are gated.
+            static SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if n < 8 || n.is_multiple_of(200) {
+                let mut sample: Vec<usize> = vec![vbase, vbase + painted.len().saturating_sub(1)];
+                sample.extend(diverged.iter().copied().take(2));
+                sample.extend(repeats.iter().copied().take(2));
+                sample.sort_unstable();
+                sample.dedup();
+                let mut dump = String::new();
+                for abs in sample {
+                    if abs >= vbase + painted.len() {
+                        continue;
+                    }
+                    let j = abs - vbase;
+                    // Both sides of the ledger, named: the cache row the screen
+                    // shows and the map row the copy reads. Without `map_text` a
+                    // split names only one side and conviction is impossible
+                    // (2026-12-27's review gap).
+                    let truncate = |s: &str| s.chars().take(32).collect::<String>();
+                    let map_text = map_texts.get(abs).map(|t| truncate(t)).unwrap_or_default();
+                    let src = if abs < head_chrome_rows {
+                        "head_chrome".to_string()
+                    } else if abs < committed_rows {
+                        let (ln, off) = app.render_state.cache.locate(abs - head_chrome_rows);
+                        format!(
+                            "cache(ln={ln},off={off},rows={})",
+                            app.render_state.cache.row_count(ln)
+                        ) + &format!(
+                            " row_text={:?} transcript_text={:?}",
+                            app.render_state
+                                .cache
+                                .rows_at(ln)
+                                .and_then(|rows| rows.get(off))
+                                .map(|row| truncate(&row.text))
+                                .unwrap_or_default(),
+                            transcript
+                                .get(ln)
+                                .map(|line| truncate(&line.text))
+                                .unwrap_or_default()
+                        )
+                    } else {
+                        "tail".to_string()
+                    };
+                    dump.push_str(&format!(
+                        "\n  abs={abs} {src} map_text={:?} painted={:?}",
+                        map_text,
+                        painted[j].chars().take(48).collect::<String>()
+                    ));
                 }
-                let j = abs - vbase;
-                // Both sides of the ledger, named: the cache row the screen
-                // shows and the map row the copy reads. Without `map_text` a
-                // split names only one side and conviction is impossible
-                // (2026-12-27's review gap).
-                let truncate = |s: &str| s.chars().take(32).collect::<String>();
-                let map_text = map_texts.get(abs).map(|t| truncate(t)).unwrap_or_default();
-                let src = if abs < head_chrome_rows {
-                    "head_chrome".to_string()
-                } else if abs < committed_rows {
-                    let (ln, off) = app.render_state.cache.locate(abs - head_chrome_rows);
-                    format!(
-                        "cache(ln={ln},off={off},rows={})",
-                        app.render_state.cache.row_count(ln)
-                    ) + &format!(
-                        " row_text={:?} transcript_text={:?}",
-                        app.render_state
-                            .cache
-                            .rows_at(ln)
-                            .and_then(|rows| rows.get(off))
-                            .map(|row| truncate(&row.text))
-                            .unwrap_or_default(),
-                        transcript
-                            .get(ln)
-                            .map(|line| truncate(&line.text))
-                            .unwrap_or_default()
-                    )
-                } else {
-                    "tail".to_string()
-                };
-                dump.push_str(&format!(
-                    "\n  abs={abs} {src} map_text={:?} painted={:?}",
-                    map_text,
-                    painted[j].chars().take(48).collect::<String>()
-                ));
+                tracing::warn!(
+                    window = ?(vbase..vbase + painted.len()),
+                    committed_rows,
+                    map_len = app.visual_map.len(),
+                    cache_total = app.render_state.cache.total_rows(),
+                    cache_lines = app.render_state.cache.line_count(),
+                    transcript_len = transcript.len(),
+                    diverged = ?diverged,
+                    repeats = ?repeats,
+                    rows = %dump,
+                    "visible slice forensics: painted rows diverge from the map or repeat"
+                );
+                crate::emission::dump_on_hit("visible-slice");
             }
-            tracing::warn!(
-                window = ?(vbase..vbase + painted.len()),
-                committed_rows,
-                map_len = app.visual_map.len(),
-                cache_total = app.render_state.cache.total_rows(),
-                cache_lines = app.render_state.cache.line_count(),
-                transcript_len = transcript.len(),
-                diverged = ?diverged,
-                repeats = ?repeats,
-                rows = %dump,
-                "visible slice forensics: painted rows diverge from the map or repeat"
-            );
         }
     }
 
@@ -694,5 +706,39 @@ pub(super) fn render_output(f: &mut Frame, app: &mut App, area: Rect) {
             state.chars,
             state.elapsed_secs,
         );
+    }
+}
+
+/// Do the map's row text and the painted row text disagree as *text*?
+///
+/// Trailing whitespace is chrome, not text: an add/del diff row carries a
+/// full-bleed band — a pad span to the right edge (`output_line_rows`) — in
+/// its styled line, while the copy ledger rightly records the clean text.
+/// Comparing the strings raw flagged every banded row as a divergence and
+/// the 20261231_6c77118a storm burned two log rotations on it.
+fn row_text_diverges(map: &str, painted: &str) -> bool {
+    map.trim_end() != painted.trim_end()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::row_text_diverges;
+
+    #[test]
+    fn band_padding_is_chrome_not_a_divergence() {
+        // 20261231_6c77118a's [1529, 1530]: a banded diff row's painted text
+        // is the ledger text plus the band's trailing pad.
+        assert!(!row_text_diverges(
+            "    149 -            \"--approval auto --autonomous\"",
+            "    149 -            \"--approval auto --autonomous\"     "
+        ));
+    }
+
+    #[test]
+    fn a_real_text_split_still_diverges() {
+        assert!(row_text_diverges(
+            "    149 -            \"--approval",
+            "    149 -            \"--approval auto --autonomo"
+        ));
     }
 }
