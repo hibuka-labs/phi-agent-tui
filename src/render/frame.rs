@@ -3,8 +3,17 @@
 use super::*;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
-    // Output area has no border — use the full terminal width for wrapping.
-    let term_w = f.area().width;
+    // The terminal's last column is the auto-wrap danger zone: a write that
+    // ends there arms wrap-pending, and the garble family's ghosts and holes
+    // (2026-01-01: the scroll-hint tails, the composer rule's tail) all
+    // cluster in it. The app draws one column short of it — the conservative
+    // width policy again: a column of margin costs nothing visible, an armed
+    // wrap corrupts a row. Every chrome and text area inherits this; nothing
+    // needs to remember the margin separately.
+    let mut draw_area = f.area();
+    draw_area.width = draw_area.width.saturating_sub(1);
+    // Output area has no border — use the full drawing width for wrapping.
+    let term_w = draw_area.width;
     let content_width = term_w as usize;
     app.set_wrap_width(content_width);
 
@@ -47,7 +56,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // row the region is suppressed — the status line always survives (矮终端).
     let task_region_h = {
         let fixed = 1 + 1 + queued_rows.len() as u16 + chip_rows.len() as u16 + composer_height + 1;
-        let avail = f.area().height.saturating_sub(fixed + 3); // Min(3) output floor
+        let avail = draw_area.height.saturating_sub(fixed + 3); // Min(3) output floor
         if frame_open {
             task_layout::frame_height(app.task_row_count(), avail)
         } else {
@@ -73,7 +82,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints(constraints)
-        .split(f.area());
+        .split(draw_area);
 
     // Record the output pane rect so mouse events can hit-test transcript rows.
     let out = chunks[0];
