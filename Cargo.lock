@@ -10,7 +10,9 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent-base"
-version = "0.17.1"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa0d4cd002e2f1b24e21c081bbe01a1c017ae8cdce1d7957a0e52d3e6b784ec3"
 dependencies = [
  "agent-types",
  "anyhow",
@@ -38,6 +40,8 @@ dependencies = [
 [[package]]
 name = "agent-types"
 version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "160d776bfd83485a6e087ce35e7900f74e2707a30542906d5714b04b3b4e9a82"
 dependencies = [
  "llm-trait",
  "serde",
@@ -47,6 +51,8 @@ dependencies = [
 [[package]]
 name = "agent-works"
 version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f12caf0f6be71f7d976d951b0e60f0ab29db256110bb340fb2c97330b49a5ffa"
 dependencies = [
  "agent-base",
  "async-trait",
@@ -1718,6 +1724,8 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 [[package]]
 name = "llm-trait"
 version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0394066e7422229f4b62efc9b9e24463a3adec3bc2fd871936b15b5869932474"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1732,7 +1740,9 @@ dependencies = [
 
 [[package]]
 name = "llm-unified"
-version = "0.3.4"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce60b0d7fa1c0e9a0db6466764a8e3481eda936880f04669d33a6d6b880422d4"
 dependencies = [
  "async-trait",
  "clap",
@@ -1762,20 +1772,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "log-core"
-version = "0.1.6"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
 
 [[package]]
 name = "log-core"
@@ -2316,6 +2312,8 @@ dependencies = [
 [[package]]
 name = "phi-agent"
 version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "480365a0ce2f04bd6d431247a1b6d765710132a2d8d7d379037c245c79cbc9e2"
 dependencies = [
  "agent-base",
  "agent-works",
@@ -2329,7 +2327,7 @@ dependencies = [
  "dyn-clone",
  "fs2",
  "llm-unified",
- "log-core 0.1.6",
+ "log-core",
  "phi-kernel-tools",
  "phi-telemetry",
  "regex",
@@ -2356,7 +2354,7 @@ dependencies = [
  "crossterm 0.28.1",
  "image",
  "libc",
- "log-core 0.1.6 (registry+https://github.com/rust-lang/crates.io-index)",
+ "log-core",
  "phi-agent",
  "phi-kernel-tools",
  "phi-telemetry",
@@ -2374,6 +2372,8 @@ dependencies = [
 [[package]]
 name = "phi-cap"
 version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b41a543d1f065c01bfb59ed5c15910e4f839a434b1b5e1222d5ae9529e789d0c"
 dependencies = [
  "serde",
 ]
@@ -2381,6 +2381,8 @@ dependencies = [
 [[package]]
 name = "phi-kernel-tools"
 version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81cdef6d310ea26b7c82822bbc1c85f165c2d5d91eb52d5424fc23be47de3518"
 dependencies = [
  "agent-base",
  "agent-works",
@@ -2403,6 +2405,8 @@ dependencies = [
 [[package]]
 name = "phi-telemetry"
 version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49763cea9c67c9d09d41d208116545b98ec1ac31358cc63f256dc534269ee424"
 dependencies = [
  "agent-base",
  "anyhow",
@@ -2416,6 +2420,8 @@ dependencies = [
 [[package]]
 name = "phi-tui"
 version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca6216ad561ac603809c4004ae63ec34c6c236eca783834ead51c4d33cfa5c14"
 dependencies = [
  "crossterm 0.28.1",
  "pulldown-cmark",
